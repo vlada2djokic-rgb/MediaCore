@@ -14,17 +14,18 @@ import org.json.*
 import java.io.File
 import androidx.media3.session.MediaController
 
-fun Main.enqueue(u:Uri,title:String){
+fun Main.enqueue(u:Uri,title:String,format:String?=null,asVideo:Boolean?=null){
+ if(prefs.all.any{(k,v)->k.startsWith("job")&&runCatching{JSONArray(v as String).optString(2)==u.toString()}.getOrDefault(false)}){msg("Preuzimanje je već dodato");return}
  val d=getSystemService(DownloadManager::class.java)
  val token="dl"+System.currentTimeMillis()
- val ext=u.lastPathSegment?.substringAfterLast('.')?.lowercase()?.takeIf{it in listOf("mp3","aac","mp4","m4a","ogg","flac","webm","opus","wav","mkv")} ?: "media"
+ val ext=(format?:u.lastPathSegment?.substringAfterLast('.'))?.lowercase()?.takeIf{it in listOf("mp3","aac","mp4","m4a","ogg","flac","webm","opus","wav","mkv")} ?: "media"
  val file="$token.$ext"
  runCatching{
   val r=DownloadManager.Request(u).setTitle(title).setAllowedOverMetered(!wifi).setAllowedOverRoaming(false)
    .setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,file)
   if(wifi)r.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
   val id=d.enqueue(r)
-  prefs.edit().putString("job$id",JSONArray(listOf(file,title,u.toString())).toString()).apply()
+  prefs.edit().putString("job$id",JSONArray(listOf(file,title,u.toString(),asVideo)).toString()).apply()
   msg("Zahtev je dodat u preuzimanja")
  }.onFailure{msg("Ne mogu da pokrenem preuzimanje")}
 }
@@ -48,8 +49,8 @@ fun Main.enqueue(u:Uri,title:String){
       DownloadManager.STATUS_SUCCESSFUL->{
        val f=File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),filename)
        val mime=x.getString(x.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE))?:""
-       if(f.exists()&&!mime.startsWith("text/")){
-        val video=mime.startsWith("video/")||filename.substringAfterLast('.') in listOf("mp4","mkv","webm")
+       if(f.length()>0&&!mime.startsWith("text/")&&!mime.contains("json")){
+        val video=if(!a.isNull(3))a.getBoolean(3) else mime.startsWith("video/")||filename.substringAfterLast('.') in listOf("mp4","mkv","webm")
         add(Track(Uri.fromFile(f).toString(),title,if(video)"Video offline" else "Preuzeto"))
         prefs.edit().remove(k).apply()
        }else text[id]="$title • Neispravan fajl"
@@ -68,7 +69,7 @@ fun Main.enqueue(u:Uri,title:String){
   jobs.forEach{(id,s)->
    Text(s)
    Row{
-    TextButton({val a=JSONArray(prefs.getString("job$id","[]"));if(a.length()==3){d.remove(id);prefs.edit().remove("job$id").apply();enqueue(Uri.parse(a.getString(2)),a.getString(1))}}){Text("Ponovi")}
+    TextButton({val a=JSONArray(prefs.getString("job$id","[]"));if(a.length()>=3){d.remove(id);prefs.edit().remove("job$id").apply();enqueue(Uri.parse(a.getString(2)),a.getString(1),a.getString(0).substringAfterLast('.'),if(a.isNull(3))null else a.getBoolean(3))}}){Text("Ponovi")}
     TextButton({d.remove(id);prefs.edit().remove("job$id").apply()}){Text("Otkaži")}
    }
   }

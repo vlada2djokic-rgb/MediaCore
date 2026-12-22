@@ -20,7 +20,7 @@ fun Main.web(url:String){
 fun fetch(address:String):String{
  require(address.startsWith("https://"))
  val con=URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
- con.connectTimeout=10000;con.readTimeout=15000;con.setRequestProperty("User-Agent","MediaCore/0.8 Android")
+ con.connectTimeout=10000;con.readTimeout=15000;con.setRequestProperty("User-Agent","MediaCore/0.9 Android")
  try{
   return con.inputStream.bufferedReader().use{reader->
    val b=CharArray(8192);val data=StringBuilder()
@@ -85,9 +85,9 @@ fun online(kind:String,q:String,key:String):List<Track>{
   }
  }
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Label("Pretraži na internetu",16,violet,true)
+  Label("Ostali izvori",16,violet,true)
   Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-   listOf("YouTube","Radio","Podcast","PeerTube","RSS","YT Music","SoundCloud","Bandcamp","Spotify").forEach{kind->Pill(kind,kind=="YouTube"){search(kind)}}
+   listOf("Radio","Podcast","PeerTube","RSS","YT Music","Spotify").forEach{kind->Pill(kind){search(kind)}};if(youtubeKey.isNotBlank())Pill("YouTube API"){search("YouTube")}
   }
   val id=videoId(query)
   if(id!=null)Pill("▶   Gledaj u MediaCore • YouTube",true){controller?.pause();yt=id}

@@ -19,7 +19,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Build and check Android packages
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
+        run: ./gradlew --no-daemon :provider:test testDebugUnitTest assembleDebug assembleRelease
       - name: Archive development APK only
         uses: actions/upload-artifact@v4
         with:

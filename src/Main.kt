@@ -45,6 +45,9 @@ class Main:ComponentActivity(){
  var tagVersion by mutableIntStateOf(0)
  var release by mutableStateOf("")
  val folder=registerForActivityResult(ActivityResultContracts.OpenDocumentTree()){it?.let{u->indexTree(u)}}
+ val explorer=Explorer()
+ var failedOnline by mutableStateOf("")
+ var onlineTrack by mutableStateOf<Track?>(null)
  var yt by mutableStateOf("")
  override fun onPause(){yt="";super.onPause()}
  var busy by mutableStateOf(false)
@@ -145,7 +148,11 @@ class Main:ComponentActivity(){
     controller=c
     c.addListener(object:Player.Listener{
      override fun onCues(group:androidx.media3.common.text.CueGroup){captions=group.cues.mapNotNull{it.text}.joinToString("\n")}
-     override fun onPlayerError(error:PlaybackException){msg("Ne mogu da otvorim snimak. Proveri fajl ili vezu.")}
+     override fun onPlayerError(error:PlaybackException){
+      val id=c.currentMediaItem?.mediaId
+      if(id!=null&&id==onlineTrack?.uri)failedOnline=id
+      else msg("Ne mogu da otvorim snimak. Proveri fajl ili vezu.")
+     }
      override fun onVideoSizeChanged(v:VideoSize){if(v.height>0)ratio=v.width.toFloat()/v.height}
     })
    }.onFailure{msg("Plejer nije dostupan")}
@@ -207,7 +214,7 @@ class Main:ComponentActivity(){
    c.currentMediaItem?.let{current=it.mediaId}
    playing=c.isPlaying;pos=c.currentPosition.coerceAtLeast(0);duration=c.duration.coerceAtLeast(0);delay(350)
   }}
-  val t=songs.firstOrNull{it.uri==current}?:demo
+  val t=onlineTrack?.takeIf{it.uri==current}?:songs.firstOrNull{it.uri==current}?:demo
   BackHandler(yt.isNotBlank()||drive||detail||page!=0){if(yt.isNotBlank())yt="" else if(drive)drive=false else if(detail)detail=false else page=0}
   val queue=when(page){
    0->songs.filter{cat=="Sve"||it.type==cat||cat=="Video"&&it.type.startsWith("Video")||cat=="Muzika"&&it==demo}
@@ -233,7 +240,8 @@ class Main:ComponentActivity(){
     key(page,cat){
      LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=17.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
       if(page!=0)item{Label(labels[page],27,Color.White,true)}
-      if(page==1)item{OutlinedTextField(q,{q=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Pretraži svoju kolekciju")})}
+      if(page==1)item{OutlinedTextField(q,{q=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Pesma, izvođač ili link")})}
+      if(page==1)item{Explore(q)}
       if(page==1)item{Discover(q)}
       if(page==4)item{Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){Pill("＋ Skeniraj folder",true){folder.launch(null)};Pill("Dodaj fajlove"){browse()}}}
       if(page==3)item{Jobs()}
@@ -255,6 +263,13 @@ class Main:ComponentActivity(){
        }
       }
       if(page==0&&cat=="Sve")item{
+       Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xff312365),Color(0xff123948)))).clickable{page=1}.padding(17.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){Label("Istraži muziku",21,Color.White,true);Label("YouTube   •   Radio   •   Podcast",13,Color(0xffadedef))}
+        Label("→",26,Color.White,true)
+       }
+      }
+      if(page==0&&cat=="Sve")item{
+       val t=songs.firstOrNull{it.uri==current}?:demo
        Box(Modifier.fillMaxWidth().height(183.dp).clickable{start(t,songs.toList())}){
         Art(t,Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(Color(0xe51b0e35),Color.Transparent))).padding(19.dp),verticalArrangement=Arrangement.SpaceBetween){
@@ -301,7 +316,10 @@ class Main:ComponentActivity(){
     }
    }
   }
-  option?.let{s->
+  if(option!=null&&option==onlineTrack){
+   val s=option!!
+   AlertDialog(onDismissRequest={option=null},title={Text(s.title)},text={Text("Sačuvaj originalni link kako bi pri sledećem otvaranju dobio aktuelne strimove.")},confirmButton={TextButton({pin(Pipes.Entry(s.title,s.uri,"Snimak","",""));option=null}){Text("Sačuvaj / ukloni")}},dismissButton={TextButton({web(s.uri);option=null}){Text("Otvori izvor")}})
+  }else option?.let{s->
    AlertDialog(onDismissRequest={option=null},title={Label(s.title,18)},text={Column(Modifier.verticalScroll(rememberScrollState())){
     if(!s.uri.startsWith("https://"))TextButton({option=null;mp3=s}){Text("Sačuvaj kao MP3")}
     if(s.type=="Podcast")TextButton({enqueue(Uri.parse(s.uri),s.title);option=null;page=3;detail=false}){Text("Preuzmi epizodu")}
@@ -312,17 +330,21 @@ class Main:ComponentActivity(){
     if(s!=demo&&s.type!="Preuzeto"&&s.type!="Video offline")TextButton({songs.remove(s);mix=mix-s.uri;hearts=hearts-s.uri;save();option=null}){Text("Ukloni iz biblioteke")}
    }},confirmButton={TextButton({option=null}){Text("Zatvori")}})
   }
+  if(failedOnline.isNotBlank())AlertDialog(onDismissRequest={failedOnline=""},title={Text("Strim nije dostupan")},text={Text("Servis je odbio ili prekinuo vezu. Probaj drugi kvalitet ili otvori originalni plejer.")},confirmButton={
+   TextButton({val address=failedOnline;failedOnline="";val id=videoId(address);if(id!=null){controller?.pause();yt=id}else web(address)}){Text("Otvori original")}
+  },dismissButton={TextButton({failedOnline="";detail=false;page=1}){Text("Pretraga")}})
   if(studio)Studio{studio=false}
   mp3?.let{x->AlertDialog(onDismissRequest={mp3=null},title={Text("Izvoz u MP3")},text={Column{
    Text("Izaberi kvalitet. Ostavi aplikaciju otvorenu do završetka.")
    listOf(128,192,256,320).forEach{b->TextButton({if(!busy){rate=b;exportTrack=x;export.launch(x.title.substringBeforeLast('.')+".mp3");mp3=null}else msg("Sačekaj prethodnu konverziju")}){Text("$b kbps")}}
   }},confirmButton={TextButton({mp3=null}){Text("Zatvori")}})}
-  if(settings)AlertDialog(onDismissRequest={settings=false},title={Text("MediaCore 0.8 • Beta")},text={Column(Modifier.verticalScroll(rememberScrollState())){
+  if(settings)AlertDialog(onDismissRequest={settings=false},title={Text("MediaCore 0.9 • Beta")},text={Column(Modifier.verticalScroll(rememberScrollState())){
    TextButton({settings=false;studio=true}){Text("Audio Studio")}
    TextButton({settings=false;drive=true}){Text("Režim vožnje")}
    OutlinedTextField(youtubeKey,{youtubeKey=it.trim()},singleLine=true,label={Text("YouTube API ključ")},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
-   Text("Opcionalno, samo za ovu sesiju. Bez ključa YouTube pretraga otvara zvanični servis.",fontSize=13.sp)
+   Text("Opcioni ključ za zvaničnu API pretragu. NewPipe radi bez ključa.",fontSize=13.sp)
    Updates()
+   Text("MediaCore • GPLv3 • NewPipeExtractor v0.27.2",fontSize=12.sp)
    Text("MP3 • Jump3r 1.0.5 • LGPL 2.1+",fontSize=12.sp)
    TextButton({web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/")}){Text("Izvorni kod MP3 biblioteke")}
    Row(verticalAlignment=Alignment.CenterVertically){Text("AMOLED crna   ");Switch(dark,{dark=it;save()})}

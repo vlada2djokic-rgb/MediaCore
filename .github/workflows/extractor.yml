@@ -1,0 +1,27 @@
+name: Check NewPipeExtractor release
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 5 * * *'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare pinned version with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          pinned=$(sed -n "s/.*NewPipeExtractor:\([^']*\)'.*/\1/p" provider/build.gradle)
+          latest=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          test -n "$pinned" && test -n "$latest"
+          echo "MediaCore uses $pinned. Latest upstream release is $latest." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$pinned" != "$latest" ]; then
+            echo "::warning::Review the new extractor release and test compatibility before updating."
+          fi
