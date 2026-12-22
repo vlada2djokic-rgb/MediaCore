@@ -7,11 +7,18 @@ package='rs.mediacore.mobile'
 def launch():
     print(shell('am','start','-W','-n',package+'/rs.mediacore.alpha.Main'))
 def wait_text(text,tap=False):
-    for _ in range(6):
+    for _ in range(10):
         time.sleep(1)
         shell('uiautomator','dump','/sdcard/ui.xml')
         tree=ET.fromstring(shell('cat','/sdcard/ui.xml'))
         labels=[n.get('text','') for n in tree.iter()]
+        if "Pixel Launcher isn't responding" in labels:
+            node=next(n for n in tree.iter() if n.get('text')=='Close app')
+            l,t,r,b=map(int,re.findall(r'\d+',node.attrib['bounds']))
+            shell('input','tap',str((l+r)//2),str((t+b)//2))
+            time.sleep(3)
+            launch()
+            continue
         for n in tree.iter():
             if text in n.get('text',''):
                 if tap:
@@ -28,6 +35,9 @@ def playing():
             return
         time.sleep(.5)
     raise AssertionError(s[:4000])
+time.sleep(25)
+shell('input','keyevent','KEYCODE_WAKEUP')
+shell('wm','dismiss-keyguard')
 launch()
 wait_text('Pusti miks',True)
 playing()
