@@ -4,7 +4,12 @@ export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/c
 image='system-images;android-35;google_apis;x86_64'
 sudo chown "$USER" /dev/kvm
 sdkmanager --install emulator platform-tools "$image" > sdk-setup.log
-echo no | avdmanager create avd --name mediacore --package "$image" --device pixel_6 --force
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd --name mediacore --package "$image" --device pixel_6 --force --path "$ANDROID_AVD_HOME/mediacore.avd"
+test -f "$ANDROID_AVD_HOME/mediacore.avd/config.ini"
+printf "avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n" "$ANDROID_AVD_HOME/mediacore.avd" > "$ANDROID_AVD_HOME/mediacore.ini"
+emulator -list-avds | grep mediacore
 adb start-server
 emulator @mediacore -no-snapshot -no-window -no-audio -gpu swiftshader -no-boot-anim -cores 2 -memory 2560 > emulator.log 2>&1 &
 pid=$!
