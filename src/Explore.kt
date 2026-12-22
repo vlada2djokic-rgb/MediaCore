@@ -165,14 +165,22 @@ fun Main.playChoice(e:Pipes.Entry,choice:Pipes.Choice){
     if(x.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(x.note.isNotEmpty())Text(x.note)
     if(videoId(e.url)!=null)Pill("YouTube plejer"){x.stop();controller?.pause();yt=videoId(e.url)!!}
-    if(x.options.isNotEmpty())Text("Preuzimaj samo sadržaj za koji imaš dozvolu.",fontSize=12.sp,color=muted)
+    if(x.options.isNotEmpty())Text(tr("Preuzimaj samo sadržaj za koji imaš dozvolu."),fontSize=12.sp,color=muted)
+    if(x.options.isNotEmpty()){
+     val metered=getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
+     val candidates=x.options
+     val auto=if(metered)candidates.filter{!it.video}.minByOrNull{kotlin.math.abs((it.label.substringBefore(" ").toIntOrNull()?:128)-96)}
+       else candidates.firstOrNull{it.hls}?:candidates.firstOrNull{it.video}?:candidates.lastOrNull()
+     val selected=auto?:candidates.first()
+     Pill(tr("Automatski")+" • "+selected.label,true){playChoice(e,selected);x.stop()}
+    }
     x.options.forEach{choice->
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
       TextButton({playChoice(e,choice);x.stop()},Modifier.weight(1f)){Text((if(choice.video)"▶ Video " else "♫ Audio ")+choice.label)}
-      if(!choice.hls)TextButton({enqueue(Uri.parse(choice.url),e.title,choice.ext,choice.video);x.stop();page=3}){Text("Preuzmi")}
+      if(!choice.hls)TextButton({enqueue(Uri.parse(choice.url),e.title,choice.ext,choice.video);x.stop();page=3}){Text(tr("Preuzmi"))}
      }
     }
    }
-  },confirmButton={TextButton({web(e.url)}){Text("Otvori izvor")}},dismissButton={TextButton({x.stop()}){Text("Zatvori")}})
+  },confirmButton={TextButton({web(e.url)}){Text(tr("Otvori izvor"))}},dismissButton={TextButton({x.stop()}){Text(tr("Zatvori"))}})
  }
 }

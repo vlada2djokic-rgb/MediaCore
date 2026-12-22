@@ -24,19 +24,19 @@ import kotlinx.coroutines.*
   c.addListener(listener);onDispose{c.removeListener(listener)}
  }
  val items=remember(version){List(c.mediaItemCount){c.getMediaItemAt(it)}}
- AlertDialog(onDismissRequest=close,title={Text("Red reprodukcije")},text={
+ AlertDialog(onDismissRequest=close,title={Text(tr("Red reprodukcije"))},text={
   LazyColumn(Modifier.heightIn(max=430.dp)){
    itemsIndexed(items){i,s->
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
      Column(Modifier.weight(1f).clickable{if(i<c.mediaItemCount){c.seekToDefaultPosition(i);c.play()}}){
       Label(s.mediaMetadata.title?.toString()?:"Stavka",14,if(i==c.currentMediaItemIndex)violet else muted)
      }
-     if(i>0)TextButton({if(i<c.mediaItemCount)c.moveMediaItem(i,i-1)}){Text("↑")}
-     TextButton({if(i<c.mediaItemCount)c.removeMediaItem(i)}){Text("×")}
+     if(i>0)TextButton({if(i<c.mediaItemCount)c.moveMediaItem(i,i-1)}){Text(tr("↑"))}
+     TextButton({if(i<c.mediaItemCount)c.removeMediaItem(i)}){Text(tr("×"))}
     }
    }
   }
- },confirmButton={TextButton(close){Text("Gotovo")}})
+ },confirmButton={TextButton(close){Text(tr("Gotovo"))}})
 }
 suspend fun Main.artwork(t:Track):Bitmap?=withContext(Dispatchers.IO){
  if(!t.uri.startsWith("content:")&&!t.uri.startsWith("file:"))return@withContext null

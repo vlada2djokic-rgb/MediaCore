@@ -27,3 +27,6 @@ jobs:
           path: build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Launch and exercise the player on Android 15
+        timeout-minutes: 13
+        run: bash ci/emulator.sh

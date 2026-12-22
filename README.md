@@ -1,38 +1,27 @@
-# MediaCore 0.9.0 Beta
+# MediaCore 1.0.0
 
-Android 9 ili noviji • rs.mediacore.mobile • Kotlin, Compose, Media3.
-Verzija 0.9 ažurira potpisanu verziju 0.8. Prelazak sa 0.1 i razvojnih verzija različitog potpisa nije direktan.
+Android 9+, paket rs.mediacore.mobile, versionCode 10. Projekat koristi Kotlin, Jetpack Compose, Media3, Room i zaseban Java modul sa NewPipeExtractor-om.
 
-## Prvi koraci
+## Instalacija
 
-1. Na početnom ekranu pusti probnu melodiju Aurora. Dodir mini-plejera otvara komande. Dvostruki dodir leva ili desna polovina videa pomera za 10 s.
-2. Dugme Uvezi otvara Android birač fajlova. Biblioteka → Skeniraj folder prolazi i kroz podfoldere, do 20.000 audio i video stavki po izboru. Telefonska dozvola se čuva samo za odabrane lokacije.
-3. Pretraga filtrira lokalne naslove, izvođače, albume i žanrove. Za internet pritisni dugme servisa. Radio možeš pretražiti i bez pojma. Dodir naziva stanice ili epizode je čuva i pušta. RSS traži direktnu HTTPS adresu. Podržani su RSS item/enclosure audio izvori.
-4. Iz YouTube aplikacije izaberi Podeli → MediaCore i pritisni Gledaj. Video se otvara kroz zvanični ugrađeni plejer kada vlasnik i servis dozvoljavaju. Alternativno nalepi link u Pretragu. Pretraga YouTube naslova u odeljku Istraži koristi NewPipeExtractor bez ključa. Opcioni ključ unosi se u Podešavanja za tu sesiju. SoundCloud i Bandcamp nude i spoljnu pretragu kada servis ne vrati podatke. YT Music i Spotify koriste spoljne linkove. Rezultati PeerTube vode na originalnu instancu.
-5. Biblioteka → Plejlista bira aktivnu listu. Meni ••• dodaje pesmu. M3U sadrži reference, bez kopija muzike. Lokalne URI adrese rade samo uz pristup tim fajlovima. Ne deli listu koja sadrži privatne adrese. Red reprodukcije ima najviše 300 stavki pri pokretanju iz velike kolekcije. Strelicom se stavka pomera naviše.
-6. Preuzeto koristi sistemski DownloadManager i direktne HTTPS fajlove. Otvori karticu posle završetka radi upisa u biblioteku. Wi-Fi opcija važi za nove zadatke. Ponovi kreće iz početka. Privatna preuzimanja se brišu deinstalacijom. Koristi sadržaj za koji imaš dozvolu.
-7. Za lokalni fajl izaberi ••• → Sačuvaj kao MP3. Izaberi brzinu i odredište. Ne zatvaraj aplikaciju do kraja. Podržani su ulazi koje Android uspešno dekodira u mono ili stereo PCM 16-bit. Brzina zavisi od uzorkovanja. Ako konverzija ne uspe, ukloni nepotpun izlaz. Original ostaje neizmenjen.
-8. Pokreni muziku pa otvori Audio Studio. Broj opsega zavisi od telefona. Režim vožnje ima veće tastere. Podesi ga dok je vozilo zaustavljeno. Android Auto integracija zahteva zasebnu proveru u vozilu i u skladu sa uslovima distribucije.
-9. Za sopstveni kanal izdanja unesi adresu JSON dokumenta sa poljima versionCode (ceo broj) i url (HTTPS stranica izdanja na istom domenu). Provera je pri pokretanju jednom dnevno ili ručno. Nema unapred podešenog servera. Instalaciju potvrđuje korisnik. Ne koristi nepoznate izvore.
+Koristi potpisani APK iz ZIP arhive i izaberi Ažuriraj preko privatne verzije 0.8 ili 0.9. Zadrži staru instalaciju ako Android prijavi sukob potpisa. Razvojni APK sa GitHub Actions koristi zaseban ključ. Pri prvom pokretanju postojeći indeks iz SharedPreferences prelazi u lokalnu Room bazu. Stari indeks ostaje za oporavak.
 
-## Granice i provera
+## Rad sa aplikacijom
 
-Beta nije testirana na fizičkom uređaju ili emulatoru. Proveriti uvoz i ponovno otvaranje, zaključan ekran, prekide pozivom, Bluetooth, video, PiP, Android Auto, preuzimanje, MP3 izvoz i mrežne servise. Aplikacija koristi lokalni SharedPreferences indeks. Nema Room migracije, uklanjanja YouTube reklama, YouTube preuzimanja, konverzije zaštićenih strimova, crossfade-a, sinhronizovanih tekstova, kompletnog upravljanja tagovima, ni svih planiranih tema i prevoda. Internet servisi primaju upit tek pri izboru izvora. Reprodukcija i automatska provera izdanja pristupaju odabranim adresama.
+- Početna nudi miks, preporuke Za tebe i probnu melodiju Aurora. Prevuci glavni sadržaj levo ili desno za promenu kartice. Kontrole možeš prebaciti na engleski. Deo dodatnih poruka ostaje na srpskom.
+- Uvezi audio ili video ili u Biblioteci izaberi Skeniraj folder. Odobrenje čitanja se čuva za izabrane lokacije. Uvoz je ograničen na 20.000 stavki po folderu. Statistika prikazuje trajanje slušanja od verzije 1.0. Duplikati su kandidati sa podudarnim nazivima. Ništa se automatski ne briše.
+- U Biblioteci možeš kreirati plejliste, birati aktivnu listu, spajati sadržaj M3U i izvoziti reference. Meni sa tri tačke služi za omiljene stavke, listu i izvoz MP3 iz lokalnih fajlova. Za konverziju su podržani ulazi koje Android dekodira u 16-bitni mono ili stereo PCM. Ne zatvaraj aplikaciju do završetka.
+- Podešavanja nude Rezervnu kopiju i Spajanje iz kopije. JSON sadrži reference na fajlove, plejliste, omiljene i internet obeleživače. Čuvaj ga privatno. Ne kopira audio, video, preuzimanja, dozvole, istoriju ni ključeve. Obnova zadržava postojeće stavke. Za drugi telefon ponovo odobri pristup lokalnim folderima.
+- Audio Studio nudi profile, ekvilajzer uređaja i opciono preklapanje lokalnih pesama od 2, 4 ili 6 sekundi pri normalnoj brzini. Sa isključenim preklapanjem Media3 preuzima kontinuitet između kompatibilnih zapisa. Red može sadržati do 300 stavki pri pokretanju iz biblioteke. Za tekst pesme uvezi svoj TXT ili LRC do 65.536 znakova. Tekst se prikazuje bez vremenske sinhronizacije.
+- Pretraga nudi YouTube, SoundCloud i Bandcamp bez API ključa. Dodirni rezultat za opcije ili ＋ za kolekciju Sačuvano. Podržane su prva stranica i prvi odeljak kanala. Izbor Automatski preferira audio na ograničenoj mreži i adaptivni HLS na ostalim mrežama. Dostupnost strimova zavisi od izvora. Za HTTP 403 koristi originalni plejer. NewPipe ne garantuje dostupnost svih servisa. Za zvaničnu YouTube API pretragu opcioni ključ se koristi samo tokom sesije.
+- Za lokalne snimke postoje kontrole punog ekrana, premotavanje dvostrukim dodirom i PiP. Radio i podcasti koriste HTTPS. Koristi samo dozvoljena preuzimanja. Android DownloadManager upravlja direktnim fajlovima, a otvaranje kartice Preuzeto registruje ih u biblioteci. Deinstalacija uklanja privatne fajlove aplikacije. Zaštiti izvoze sa privatnim linkovima. Android Auto zahteva podržano vozilo i odgovarajuće uslove distribucije.
 
-## Izrada
+## Ažuriranje i izrada
 
-Android Studio, JDK 21, SDK 35. Gradle 8.10.2. Pokreni gradlew.bat assembleDebug na Windowsu ili ./gradlew assembleDebug na Linuxu. Za nepotpisani paket koristi assembleRelease. Kod je u src, resursi u res. Privatni ključ nije uključen. Lokalna izrada koristi sopstveni potpis.
-MP3 koristi neizmenjen Jump3r 1.0.5 (Java port LAME, The L.A.M.E. project i Sciss, LGPL 2.1 ili novija). Licenca i odgovarajući izvorni kod biblioteke su u licenses. Možeš zameniti libs/jump3r.jar kompatibilnom izmenjenom bibliotekom i ponovo izgraditi aplikaciju. Za testiranje izmenjene biblioteke dozvoljeni su izmena i obrnuti inženjering u skladu sa LGPL.
+Opcionalno unesi pouzdani HTTPS URL JSON dokumenta sa poljima versionCode (broj) i url (HTTPS adresa na istom hostu). Provera se obavlja pri otvaranju jednom dnevno ili ručno. Za direktni .apk bez preusmerenja pre instalacije se proveravaju paket, verzija i sertifikat. Android traži potvrdu korisnika. Nema unapred podešenog servera ili automatskog objavljivanja potpisanih verzija. GitHub Actions jednom dnevno proverava izdanje NewPipeExtractor i izveštava u sažetku provere.
 
-## Verzija 0.9
+JDK 21, SDK 35, Gradle 8.10.2. Pokreni ./gradlew :provider:test assembleRelease (Windows gradlew.bat). JitPack se koristi samo za com.github.TeamNewPipe. Privatni ključ se ne nalazi u projektu. Android workflow testira modul, gradi APK i obavlja osnovne provere u emulatoru. Razvojni APK nije za nadogradnju potpisane verzije.
 
-- Pretraga → upiši pojam → YouTube, SoundCloud ili Bandcamp. Dodir rezultata otvara izbor kvaliteta, kanal ili listu. Podržana je prva strana rezultata i prvi dostupni odeljak kanala. Dugme ＋ čuva izvornu adresu u kolekciji Sačuvano. Privremene adrese strimova ne čuvaju se u toj kolekciji.
-- Kod deljenja ili lepljenja YouTube linka izaberi audio/video režim ili ugrađeni YouTube plejer. Dostupni su direktan audio, kombinovani video sa zvukom i adaptivni HLS ako ih izvor vrati. Veza može isteći ili biti odbijena. U tom slučaju otvori original ili osveži rezultate. Nema garancije dostupnosti bez oglasa.
-- Preuzmi važi za direktne fajlove za koje imaš dozvolu. Otvori Preuzeto posle završetka. Za dozvoljene lokalne fajlove koristi meni sa tri tačke za MP3 izvoz. Za isteklu adresu ponovo pronađi snimak.
-- Upite i zahteve za slikama prima izabrani servis. Direktni linkovi aktivnih preuzimanja se privremeno čuvaju na telefonu.
-- Provera biblioteke radi preko .github/workflows/extractor.yml jednom dnevno. Rezultat se vidi u GitHub Actions. Nove verzije se ne ugrađuju bez testiranja. Kanal za ažuriranje same aplikacije i dalje zahteva tvoj HTTPS endpoint. GitHub debug APK nije potpisan ključem privatne beta verzije.
-- Za lokalnu proveru pokreni ./gradlew :provider:test assembleRelease uz JDK 21, Android SDK 35 i pristup Google Maven, Maven Central i JitPack.
+## Licence
 
-## Licenca
-
-MediaCore 0.9 se distribuira pod GNU GPL v3. Tekst licence je u LICENSE. Zasebne biblioteke zadržavaju svoje licence. NewPipeExtractor v0.27.2 je rad TeamNewPipe i saradnika, GPL v3 ili novija. Izvorni kod zavisnosti dostupan je na https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2 . MediaCore nije zvanična aplikacija projekta NewPipe.
+MediaCore je dostupan pod GNU GPL v3 (LICENSE). Komponente zadržavaju svoje licence. NewPipeExtractor v0.27.2 je rad TeamNewPipe i saradnika, GPL v3 ili novija, https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2 . MediaCore nije zvanična aplikacija projekta NewPipe. Jump3r 1.0.5 (The L.A.M.E. project i Sciss) je neizmenjena biblioteka pod LGPL 2.1 ili novijom. Izvor i licenca su u licenses. Možeš zameniti libs/jump3r.jar kompatibilnom bibliotekom i ponovo izgraditi aplikaciju. Izmene i obrnuti inženjering za proveru izmena su dozvoljeni u skladu sa LGPL.

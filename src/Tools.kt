@@ -65,12 +65,12 @@ fun Main.enqueue(u:Uri,title:String,format:String?=null,asVideo:Boolean?=null){
   }
  }
  Column{
-  Row(verticalAlignment=Alignment.CenterVertically){Text("Samo Wi-Fi",Modifier.weight(1f));Switch(wifi,{wifi=it;prefs.edit().putBoolean("wifi",it).apply()})}
+  Row(verticalAlignment=Alignment.CenterVertically){Text(tr("Samo Wi-Fi"),Modifier.weight(1f));Switch(wifi,{wifi=it;prefs.edit().putBoolean("wifi",it).apply()})}
   jobs.forEach{(id,s)->
    Text(s)
    Row{
-    TextButton({val a=JSONArray(prefs.getString("job$id","[]"));if(a.length()>=3){d.remove(id);prefs.edit().remove("job$id").apply();enqueue(Uri.parse(a.getString(2)),a.getString(1),a.getString(0).substringAfterLast('.'),if(a.isNull(3))null else a.getBoolean(3))}}){Text("Ponovi")}
-    TextButton({d.remove(id);prefs.edit().remove("job$id").apply()}){Text("Otkaži")}
+    TextButton({val a=JSONArray(prefs.getString("job$id","[]"));if(a.length()>=3){d.remove(id);prefs.edit().remove("job$id").apply();enqueue(Uri.parse(a.getString(2)),a.getString(1),a.getString(0).substringAfterLast('.'),if(a.isNull(3))null else a.getBoolean(3))}}){Text(tr("Ponovi"))}
+    TextButton({d.remove(id);prefs.edit().remove("job$id").apply()}){Text(tr("Otkaži"))}
    }
   }
  }
@@ -89,14 +89,19 @@ fun Main.enqueue(u:Uri,title:String,format:String?=null,asVideo:Boolean?=null){
    e.enabled=true;enabled=true;edit.putBoolean("eq",true).apply()
   }.onFailure{msg("Ekvilajzer nije dostupan")}
  }
- AlertDialog(onDismissRequest=close,title={Text("Audio Studio")},text={Column(Modifier.verticalScroll(rememberScrollState())){
-  if(bands==0)Text("Pusti pesmu, pa ponovo otvori Audio Studio. Podrška zavisi od telefona.")
+ AlertDialog(onDismissRequest=close,title={Text(tr("Audio Studio"))},text={Column(Modifier.verticalScroll(rememberScrollState())){
+  var cross by remember{mutableIntStateOf(prefs.getInt("cross",0))}
+  Label("Crossfade",15,violet,true)
+  Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   listOf(0,2,4,6).forEach{sec->Pill(if(sec==0)"Bez prelaza" else "$sec s",cross==sec){cross=sec;prefs.edit().putInt("cross",sec).apply()}}
+  }
+  if(bands==0)Text(tr("Pusti pesmu, pa ponovo otvori Audio Studio. Podrška zavisi od telefona."))
   else{
    Switch(enabled,{v->runCatching{e!!.enabled=v;enabled=v;prefs.edit().putBoolean("eq",v).apply()}})
    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-    listOf("Ravno","Bas","Rock","Glas","Auto").forEachIndexed{i,s->Pill(s){apply(List(bands){j->
+    listOf("Ravno","Bas","Rock","Glas","Auto","Slušalice").forEachIndexed{i,s->Pill(s){apply(List(bands){j->
      val x=j.toFloat()/(bands-1).coerceAtLeast(1)
-     when(i){1->600f*(1-3*x).coerceAtLeast(0f);2->900f*kotlin.math.abs(x-.5f)-80;3->450f-1100f*kotlin.math.abs(x-.6f);4->300f-300f*x;else->0f}
+     when(i){1->600f*(1-3*x).coerceAtLeast(0f);2->900f*kotlin.math.abs(x-.5f)-80;3->450f-1100f*kotlin.math.abs(x-.6f);4->300f-300f*x;5->200f-150f*kotlin.math.sin(x*3.14f);else->0f}
     })}}
    }
    levels.forEachIndexed{i,f->
@@ -104,7 +109,7 @@ fun Main.enqueue(u:Uri,title:String,format:String?=null,asVideo:Boolean?=null){
     Text("$hz Hz   ${f.toInt()/100} dB");Slider(f.coerceIn(-1200f,1200f),{v->apply(levels.toMutableList().apply{set(i,v)})},valueRange=-1200f..1200f,steps=23)
    }
   }
- }},confirmButton={TextButton(close){Text("Gotovo")}})
+ }},confirmButton={TextButton(close){Text(tr("Gotovo"))}})
 }
 @Composable fun Main.Drive(t:Track,c:MediaController,close:()->Unit){
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){

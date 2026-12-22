@@ -7,13 +7,18 @@ import android.media.audiofx.Equalizer
 import org.json.JSONArray
 
 class Playback:MediaLibraryService(){
+ private lateinit var transitions:Transitions
  private lateinit var session:MediaLibrarySession
  val store by lazy{getSharedPreferences("library",0)}
  companion object {var eq:Equalizer?=null}
  fun catalog():List<MediaItem>{
-  val a=JSONArray(store.getString("songs","[]"))
-  return List(a.length()){i->val x=a.getJSONArray(i);Track(x.getString(0),x.getString(1),x.getString(2))}
-    .filter{it.type!="Video"}.map{it.item()}
+  val tracks=if(store.getBoolean("roomReady",false)){
+   Catalog.get(this).entries().all().map{Track(it.uri,it.title,it.kind)}
+  }else{
+   val a=JSONArray(store.getString("songs","[]"))
+   List(a.length()){i->val x=a.getJSONArray(i);Track(x.getString(0),x.getString(1),x.getString(2))}
+  }
+  return (listOf(Track("android.resource://$packageName/"+R.raw.aurora,"Aurora","Muzika"))+tracks.filterNot{it.type.startsWith("Video")}).map{it.item()}
  }
  inner class Browse:MediaLibrarySession.Callback{
   override fun onConnect(session:MediaSession,controller:MediaSession.ControllerInfo):MediaSession.ConnectionResult{
@@ -23,10 +28,13 @@ class Playback:MediaLibraryService(){
   override fun onGetLibraryRoot(s:MediaLibrarySession,c:MediaSession.ControllerInfo,p:LibraryParams?)=
    Futures.immediateFuture(LibraryResult.ofItem(MediaItem.Builder().setMediaId("root").setMediaMetadata(MediaMetadata.Builder().setTitle("MediaCore").setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).build()).build(),p))
   override fun onGetChildren(s:MediaLibrarySession,c:MediaSession.ControllerInfo,id:String,page:Int,size:Int,p:LibraryParams?)=
-   Futures.immediateFuture(LibraryResult.ofItemList(catalog().drop((page.toLong()*size).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()).take(size.coerceAtLeast(0)),p))
+   Futures.submit(java.util.concurrent.Callable{LibraryResult.ofItemList(catalog().drop((page.toLong()*size).coerceIn(0,Int.MAX_VALUE.toLong()).toInt()).take(size.coerceAtLeast(0)),p)},Catalog.serial)
   override fun onAddMediaItems(s:MediaSession,c:MediaSession.ControllerInfo,items:List<MediaItem>):com.google.common.util.concurrent.ListenableFuture<List<MediaItem>>{
-   val known=catalog().associateBy{it.mediaId}
-   return Futures.immediateFuture(items.mapNotNull{if(c.uid==applicationInfo.uid&&it.localConfiguration!=null)it else known[it.mediaId]})
+   if(c.uid==applicationInfo.uid&&items.all{it.localConfiguration!=null})return Futures.immediateFuture(items)
+   return Futures.submit(java.util.concurrent.Callable{
+    val known=catalog().associateBy{it.mediaId}
+    items.mapNotNull{known[it.mediaId]}
+   },Catalog.serial)
   }
  }
  fun bindEq(id:Int){
@@ -49,9 +57,10 @@ class Playback:MediaLibraryService(){
     store.edit().putInt(k,store.getInt(k,0)+1).putString("last",u).putLong("time$u",System.currentTimeMillis()).apply()
    }
   })
+  transitions=Transitions(this,player)
   bindEq(player.audioSessionId)
   session=MediaLibrarySession.Builder(this,player,Browse()).build()
  }
  override fun onGetSession(controllerInfo:MediaSession.ControllerInfo)=session
- override fun onDestroy(){runCatching{eq?.release()};eq=null;session.player.release();session.release();super.onDestroy()}
+ override fun onDestroy(){transitions.finish();runCatching{eq?.release()};eq=null;session.player.release();session.release();super.onDestroy()}
 }

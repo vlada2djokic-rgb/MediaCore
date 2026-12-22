@@ -1,0 +1,46 @@
+"""Run on a disposable CI emulator. Use visible text, not fixed coordinates."""
+import re,subprocess,time,xml.etree.ElementTree as ET
+def adb(*cmd):
+    return subprocess.check_output(['adb',*cmd],text=True,errors='replace',timeout=35)
+def shell(*cmd):return adb('shell',*cmd)
+package='rs.mediacore.mobile'
+def launch():
+    print(shell('am','start','-W','-n',package+'/rs.mediacore.alpha.Main'))
+def wait_text(text,tap=False):
+    for _ in range(6):
+        time.sleep(1)
+        shell('uiautomator','dump','/sdcard/ui.xml')
+        tree=ET.fromstring(shell('cat','/sdcard/ui.xml'))
+        labels=[n.get('text','') for n in tree.iter()]
+        for n in tree.iter():
+            if text in n.get('text',''):
+                if tap:
+                    l,t,r,b=map(int,re.findall(r'\d+',n.attrib['bounds']))
+                    shell('input','tap',str((l+r)//2),str((t+b)//2))
+                print("Found",text,flush=True)
+                return
+    raise AssertionError((text,labels))
+def playing():
+    for _ in range(12):
+        s=shell('dumpsys','media_session')
+        if package in s and re.search(r'state=(?:PLAYING|3\b)',s,re.I):
+            print("Playing",flush=True)
+            return
+        time.sleep(.5)
+    raise AssertionError(s[:4000])
+launch()
+wait_text('Pusti miks',True)
+playing()
+shell('input','keyevent','KEYCODE_HOME')
+time.sleep(2)
+playing()
+launch()
+wait_text('Red')
+shell('input','keyevent','KEYCODE_BACK')
+wait_text('Biblioteka',True)
+wait_text('Statistika',True)
+wait_text('Slušanje na uređaju')
+shell('am','force-stop',package)
+launch()
+wait_text('Pusti miks')
+print('Android smoke checks passed')

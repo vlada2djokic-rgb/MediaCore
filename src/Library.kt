@@ -72,7 +72,7 @@ fun Main.checkRelease(endpoint:String){
   val r=runCatching{
    val o=JSONObject(fetch(endpoint))
    val url=o.getString("url")
-   require(Uri.parse(url).host==Uri.parse(endpoint).host&&url.startsWith("https://"))
+   require(Uri.parse(url).authority==Uri.parse(endpoint).authority&&url.startsWith("https://"))
    if(o.getInt("versionCode")>packageManager.getPackageInfo(packageName,0).longVersionCode)url else ""
   }
   runOnUiThread{release=r.getOrDefault("");msg(if(r.isFailure)"Provera nije uspela" else if(release.isBlank())"Nema nove verzije" else "Novo izdanje u podešavanjima")}
@@ -80,8 +80,44 @@ fun Main.checkRelease(endpoint:String){
 }
 @Composable fun Main.Updates(){
  var endpoint by remember{mutableStateOf(prefs.getString("updates","")!!)}
- OutlinedTextField(endpoint,{endpoint=it.trim()},label={Text("HTTPS adresa izdanja (JSON)")},singleLine=true)
- Text("Provera pri otvaranju, najviše jednom dnevno. Unesi samo pouzdan izvor.",fontSize=12.sp)
+ OutlinedTextField(endpoint,{endpoint=it.trim()},label={Text(tr("HTTPS adresa izdanja (JSON)"))},singleLine=true)
+ Text(tr("Provera pri otvaranju, najviše jednom dnevno. Unesi samo pouzdan izvor."),fontSize=12.sp)
  TextButton({if(endpoint.isBlank()){prefs.edit().remove("updates").apply();release="";msg("Provera isključena")}else checkRelease(endpoint)}){Text(if(endpoint.isBlank())"Isključi proveru" else "Sačuvaj i proveri")}
- if(release.isNotBlank())TextButton({web(release)}){Text("Otvori novo izdanje")}
+ if(release.isNotBlank())TextButton({openRelease()}){Text(tr("Otvori novo izdanje"))}
+}
+
+fun Main.openRelease(){
+ val address=release
+ if(!Uri.parse(address).path.orEmpty().endsWith(".apk",true)){web(address);return}
+ if(busy)return
+ busy=true;status="Preuzimanje ažuriranja…"
+ Thread{
+  val result=runCatching{
+   val folder=java.io.File(cacheDir,"updates")
+   folder.mkdirs()
+   val target=java.io.File(folder,"new.apk")
+   val c=java.net.URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
+   try{
+    c.connectTimeout=12000;c.readTimeout=30000;c.instanceFollowRedirects=false
+    require(c.responseCode==200)
+    c.inputStream.use{src->target.outputStream().use{out->
+     var total=0;val b=ByteArray(65536)
+     while(true){val n=src.read(b);if(n<0)break;total+=n;require(total<180000000);out.write(b,0,n)}
+    }}
+   }finally{c.disconnect()}
+   val flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+   val current=packageManager.getPackageInfo(packageName,flags)
+   val next=packageManager.getPackageArchiveInfo(target.path,flags)?:error("APK")
+   require(next.packageName==packageName&&next.longVersionCode>current.longVersionCode)
+   val cert=current.signingInfo!!.apkContentsSigners.toSet()
+   require(cert.isNotEmpty()&&cert==next.signingInfo!!.apkContentsSigners.toSet())
+   androidx.core.content.FileProvider.getUriForFile(this,"$packageName.updates",target)
+  }
+  runOnUiThread{
+   busy=false;status=""
+   result.onSuccess{uri->
+    runCatching{startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{msg("Instalacija nije dostupna")}
+   }.onFailure{msg("Preuzimanje ili provera potpisa nije uspela")}
+  }
+ }.start()
 }

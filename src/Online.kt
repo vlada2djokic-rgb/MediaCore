@@ -20,7 +20,7 @@ fun Main.web(url:String){
 fun fetch(address:String):String{
  require(address.startsWith("https://"))
  val con=URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
- con.connectTimeout=10000;con.readTimeout=15000;con.setRequestProperty("User-Agent","MediaCore/0.9 Android")
+ con.connectTimeout=10000;con.readTimeout=15000;con.setRequestProperty("User-Agent","MediaCore/1.0 Android")
  try{
   return con.inputStream.bufferedReader().use{reader->
    val b=CharArray(8192);val data=StringBuilder()
@@ -148,8 +148,8 @@ fun videoId(raw:String):String?{
  DisposableEffect(view){onDispose{view.stopLoading();view.destroy()}}
  Column(Modifier.fillMaxSize()){
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-   TextButton({yt=""}){Text("‹ Nazad")}
-   TextButton({yt="";web("https://www.youtube.com/watch?v=$id")}){Text("Otvori u YouTube-u")}
+   TextButton({yt=""}){Text(tr("‹ Nazad"))}
+   TextButton({yt="";web("https://www.youtube.com/watch?v=$id")}){Text(tr("Otvori u YouTube-u"))}
   }
   androidx.compose.ui.viewinterop.AndroidView(factory={view},modifier=Modifier.fillMaxWidth().weight(1f))
  }

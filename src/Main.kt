@@ -5,6 +5,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.SurfaceView
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +46,26 @@ val panel=Color(0xff1c1b29)
 val bg=Color(0xff0b0b13)
 val palettes=listOf(0xff663abcL,0xff006876L,0xffbc4b56L,0xff3252acL,0xff783652L)
 class Main:ComponentActivity(){
+ var loaded by mutableStateOf(false)
+ var lastStored:List<Track>?=null
+ var english by mutableStateOf(false)
+ var hero by mutableStateOf(true)
+ var shared by mutableStateOf("")
+ var lyricsFor by mutableStateOf<Track?>(null)
+ val saveBackup=registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")){it?.let{u->backup(u)}}
+ val importBackup=registerForActivityResult(ActivityResultContracts.OpenDocument()){it?.let{u->restore(u)}}
+ val lyricImport=registerForActivityResult(ActivityResultContracts.OpenDocument()){u->
+  val t=lyricsFor
+  if(t!=null&&u!=null)runCatching{
+   val buf=CharArray(65536)
+   val size=contentResolver.openInputStream(u)!!.bufferedReader().use{it.read(buf)}
+   require(size>0)
+   prefs.edit().putString("words"+t.uri,String(buf,0,size)).apply();tagVersion++
+  }.onFailure{msg("Tekst nije učitan")}
+ }
+ override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);if(i.action==Intent.ACTION_SEND){
+  shared=i.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(1000)?:"";page=1;detail=false;yt=""
+ }}
  var captions by mutableStateOf("")
  var tagVersion by mutableIntStateOf(0)
  var release by mutableStateOf("")
@@ -111,9 +136,8 @@ class Main:ComponentActivity(){
  val demo by lazy {Track("android.resource://$packageName/"+R.raw.aurora,"Aurora","MediaCore • MP3")}
  fun msg(s:String)=Toast.makeText(this,s,Toast.LENGTH_SHORT).show()
  fun save(){
-  val a=JSONArray()
-  songs.drop(1).forEach{a.put(JSONArray(listOf(it.uri,it.title,it.type)))}
-  prefs.edit().putString("active",activeList).putStringSet("lists",names.toSet()).putString("list:$activeList",JSONArray(mix).toString()).putString("songs",a.toString()).putStringSet("hearts",hearts).putString("mix",JSONArray(mix).toString()).putBoolean("dark",dark).apply()
+  persistTracks()
+  prefs.edit().putString("active",activeList).putStringSet("lists",names.toSet()).putString("list:$activeList",JSONArray(mix).toString()).putStringSet("hearts",hearts).putString("mix",JSONArray(mix).toString()).putBoolean("dark",dark).apply()
  }
  fun add(t:Track){if(songs.none{it.uri==t.uri})songs.add(t);save()}
  fun read(u:Uri):Track{
@@ -129,15 +153,15 @@ class Main:ComponentActivity(){
  fun browse()=pick.launch(arrayOf("audio/*","video/*"))
  override fun onCreate(b:Bundle?){
   super.onCreate(b)
-  if(intent.action==Intent.ACTION_SEND)page=1
+  if(intent.action==Intent.ACTION_SEND){page=1;shared=intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(1000)?:""}
   wifi=prefs.getBoolean("wifi",false)
   activeList=prefs.getString("active","Moja plejlista")!!
   names=prefs.getStringSet("lists",names.toSet())!!.toList()
   val endpoint=prefs.getString("updates","")!!
   if(endpoint.isNotBlank()&&System.currentTimeMillis()-prefs.getLong("checked",0)>86400000)checkRelease(endpoint)
   songs.add(demo)
-  val a=JSONArray(prefs.getString("songs","[]"))
-  repeat(a.length()){val x=a.getJSONArray(it);songs.add(Track(x.getString(0),x.getString(1),x.getString(2)))}
+  english=prefs.getBoolean("english",false);hero=prefs.getBoolean("hero",true)
+  loadDatabase()
   hearts=prefs.getStringSet("hearts",emptySet())!!.toSet()
   val m=JSONArray(prefs.getString("mix","[]"));mix=List(m.length()){m.getString(it)}
   dark=prefs.getBoolean("dark",false)
@@ -150,6 +174,7 @@ class Main:ComponentActivity(){
      override fun onCues(group:androidx.media3.common.text.CueGroup){captions=group.cues.mapNotNull{it.text}.joinToString("\n")}
      override fun onPlayerError(error:PlaybackException){
       val id=c.currentMediaItem?.mediaId
+      if(error.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED||error.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT){msg(tr("Veza je prekinuta"));return}
       if(id!=null&&id==onlineTrack?.uri)failedOnline=id
       else msg("Ne mogu da otvorim snimak. Proveri fajl ili vezu.")
      }
@@ -188,7 +213,7 @@ class Main:ComponentActivity(){
   }
  }
  @Composable fun Label(s:String,size:Int=16,color:Color=Color.White,bold:Boolean=false){
-  Text(s,fontSize=size.sp,color=color,fontWeight=if(bold)FontWeight.Bold else FontWeight.Normal,maxLines=1,overflow=TextOverflow.Ellipsis)
+  Text(tr(s),fontSize=size.sp,color=color,fontWeight=if(bold)FontWeight.Bold else FontWeight.Normal,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
  @Composable fun Pill(s:String,on:Boolean=false,action:()->Unit){
   Box(Modifier.clip(CircleShape).background(if(on)Color(0xff7448d8) else panel).clickable{action()}.padding(15.dp,11.dp)){Label(s,14)}
@@ -197,8 +222,9 @@ class Main:ComponentActivity(){
   Column(mod){Label(t.title,15,Color.White,true);Label(if(tagVersion>=0)tags(t).ifBlank{t.type} else t.type,12,muted)}
  }
  @Composable fun App(){
+  if(!loaded){Box(Modifier.fillMaxSize().background(bg),contentAlignment=Alignment.Center){if(status.isEmpty())CircularProgressIndicator() else Text(status)};return}
   val c=controller
-  var q by remember{mutableStateOf(intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(1000)?:"")}
+  var q by remember(shared){mutableStateOf(shared)}
   var studio by remember{mutableStateOf(false)}
   var drive by remember{mutableStateOf(false)}
   var listName by remember{mutableStateOf("")}
@@ -217,11 +243,12 @@ class Main:ComponentActivity(){
   val t=onlineTrack?.takeIf{it.uri==current}?:songs.firstOrNull{it.uri==current}?:demo
   BackHandler(yt.isNotBlank()||drive||detail||page!=0){if(yt.isNotBlank())yt="" else if(drive)drive=false else if(detail)detail=false else page=0}
   val queue=when(page){
-   0->songs.filter{cat=="Sve"||it.type==cat||cat=="Video"&&it.type.startsWith("Video")||cat=="Muzika"&&it==demo}
+   0->if(cat=="Za tebe")smart(cat) else songs.filter{cat=="Sve"||it.type==cat||cat=="Video"&&it.type.startsWith("Video")||cat=="Muzika"&&it==demo}
    1->songs.filter{lookup(it,q)}
    2->songs.filter{it.type=="Muzika"||it.type=="Preuzeto"||it==demo}
    3->songs.filter{it.type=="Preuzeto"||it.type=="Video offline"}
    else->when(cat){
+    "Duplikati","Zaboravljeno","Novo","Za tebe"->smart(cat)
     "Najslušanije"->songs.filter{prefs.getInt("plays"+it.uri,0)>0}.sortedByDescending{prefs.getInt("plays"+it.uri,0)}
     "Istorija"->songs.filter{prefs.getLong("time"+it.uri,0)>0}.sortedByDescending{prefs.getLong("time"+it.uri,0)}
     "Omiljeno"->songs.filter{it.uri in hearts}
@@ -236,19 +263,22 @@ class Main:ComponentActivity(){
      Label("▥ ",26,violet,true);Label("Media",24,Color.White,true);Label("Core",24,violet,true)
      Spacer(Modifier.weight(1f));Pill("＋ Uvezi"){browse()};TextButton({settings=true}){Label("⚙",22)}
     }
+    if(release.isNotBlank())TextButton({openRelease()}){Text(tr("Dostupno je novo izdanje"))}
     if(status.isNotBlank())Text(status,color=violet,modifier=Modifier.padding(horizontal=18.dp).clickable{if(!busy)status=""})
+    var drag by remember{mutableFloatStateOf(0f)}
     key(page,cat){
-     LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=17.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
+     LazyColumn(Modifier.weight(1f).fillMaxWidth().pointerInput(page){detectHorizontalDragGestures(onDragStart={drag=0f},onDragEnd={if(kotlin.math.abs(drag)>95.dp.toPx()){page=(page+if(drag<0)1 else -1).coerceIn(0,4);cat="Sve"}}){_,dx->drag+=dx}},contentPadding=PaddingValues(horizontal=17.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
       if(page!=0)item{Label(labels[page],27,Color.White,true)}
-      if(page==1)item{OutlinedTextField(q,{q=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Pesma, izvođač ili link")})}
+      if(page==1)item{OutlinedTextField(q,{q=it},Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(tr("Pesma, izvođač ili link"))})}
       if(page==1)item{Explore(q)}
       if(page==1)item{Discover(q)}
       if(page==4)item{Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){Pill("＋ Skeniraj folder",true){folder.launch(null)};Pill("Dodaj fajlove"){browse()}}}
       if(page==3)item{Jobs()}
+      if(page==4&&cat=="Statistika")item{Statistics()}
       if(page==4&&cat=="Plejlista")item{
        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){names.forEach{n->Pill(n,n==activeList){chooseList(n)}}}
-        OutlinedTextField(listName,{listName=it.take(40)},singleLine=true,label={Text("Nova plejlista")})
+        OutlinedTextField(listName,{listName=it.take(40)},singleLine=true,label={Text(tr("Nova plejlista"))})
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
          Pill("Napravi",true){if(listName.isNotBlank()){chooseList(listName.trim());listName=""}}
          Pill("Uvezi M3U"){readList.launch(arrayOf("*/*"))}
@@ -258,7 +288,7 @@ class Main:ComponentActivity(){
       }
       if(page==0||page==4)item{
        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-        val cats=if(page==0)listOf("Sve","Muzika","Video","Radio","Podcast") else listOf("Sve","Omiljeno","Plejlista","Istorija","Najslušanije")
+        val cats=if(page==0)listOf("Sve","Za tebe","Muzika","Video","Radio","Podcast") else listOf("Sve","Omiljeno","Plejlista","Statistika","Istorija","Najslušanije","Novo","Duplikati","Zaboravljeno")
         cats.forEach{s->Pill(s,cat==s){cat=s}}
        }
       }
@@ -268,10 +298,10 @@ class Main:ComponentActivity(){
         Label("→",26,Color.White,true)
        }
       }
-      if(page==0&&cat=="Sve")item{
+      if(page==0&&cat=="Sve"&&hero)item{
        val t=songs.firstOrNull{it.uri==current}?:demo
        Box(Modifier.fillMaxWidth().height(183.dp).clickable{start(t,songs.toList())}){
-        Art(t,Modifier.fillMaxSize())
+        Cover(t,Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(Color(0xe51b0e35),Color.Transparent))).padding(19.dp),verticalArrangement=Arrangement.SpaceBetween){
          Label("M E D I A C O R E    /    M I K S",11,violet,true)
          Label(t.title,26,Color.White,true)
@@ -290,21 +320,23 @@ class Main:ComponentActivity(){
       item{Row(verticalAlignment=Alignment.CenterVertically){
        Label(if(page==0)"Za slušanje i gledanje" else "Stavke  ·  ${queue.size}",17,Color.White,true)
        Spacer(Modifier.weight(1f))
-       if(queue.isNotEmpty())TextButton({start(queue.first(),queue)}){Text("Pusti sve")}
+       if(queue.isNotEmpty())TextButton({start(queue.first(),queue)}){Text(tr("Pusti sve"))}
       }}
       items(queue,key={it.uri}){s->
        Row(Modifier.fillMaxWidth().clickable{start(s,queue)},verticalAlignment=Alignment.CenterVertically){
-        Art(s,Modifier.size(54.dp));Info(s,Modifier.weight(1f).padding(horizontal=12.dp))
+        Cover(s,Modifier.size(54.dp));Info(s,Modifier.weight(1f).padding(horizontal=12.dp))
         if(current==s.uri&&playing)Label("▥",18,violet)
         TextButton({option=s}){Label("•••",15,muted)}
        }
       }
       if(queue.isEmpty())item{Label("Još nema stavki u ovom prikazu.",14,muted)}
-      if(page==0&&songs.size==1)item{Text("Za početak pusti melodiju Aurora ili izaberi svoje pesme i video-snimke preko dugmeta Uvezi.",color=muted,fontSize=14.sp)}
+      if(page==0&&songs.size==1)item{Text(tr("Za početak pusti melodiju Aurora ili izaberi svoje pesme i video-snimke preko dugmeta Uvezi."),color=muted,fontSize=14.sp)}
      }
     }
     Row(Modifier.padding(10.dp,5.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xff31264c)).clickable{detail=true}.padding(9.dp),verticalAlignment=Alignment.CenterVertically){
-     Art(t,Modifier.size(43.dp));Info(t,Modifier.weight(1f).padding(horizontal=10.dp))
+     val pulse=rememberInfiniteTransition(label="Now playing")
+     val zoom by pulse.animateFloat(0.93f,1f,infiniteRepeatable(tween(950),RepeatMode.Reverse),label="Pulse")
+     Cover(t,Modifier.size(43.dp).scale(if(playing)zoom else 1f));AnimatedContent(t,Modifier.weight(1f),label="Track"){track->Info(track,Modifier.padding(horizontal=10.dp))}
      TextButton({toggle(t)}){Label(if(playing)"Ⅱ" else "▶",20)}
      TextButton({c?.seekToNextMediaItem()}){Label("▶│",15)}
     }
@@ -318,46 +350,51 @@ class Main:ComponentActivity(){
   }
   if(option!=null&&option==onlineTrack){
    val s=option!!
-   AlertDialog(onDismissRequest={option=null},title={Text(s.title)},text={Text("Sačuvaj originalni link kako bi pri sledećem otvaranju dobio aktuelne strimove.")},confirmButton={TextButton({pin(Pipes.Entry(s.title,s.uri,"Snimak","",""));option=null}){Text("Sačuvaj / ukloni")}},dismissButton={TextButton({web(s.uri);option=null}){Text("Otvori izvor")}})
+   AlertDialog(onDismissRequest={option=null},title={Text(s.title)},text={Text(tr("Sačuvaj originalni link kako bi pri sledećem otvaranju dobio aktuelne strimove."))},confirmButton={TextButton({pin(Pipes.Entry(s.title,s.uri,"Snimak","",""));option=null}){Text(tr("Sačuvaj / ukloni"))}},dismissButton={TextButton({web(s.uri);option=null}){Text(tr("Otvori izvor"))}})
   }else option?.let{s->
    AlertDialog(onDismissRequest={option=null},title={Label(s.title,18)},text={Column(Modifier.verticalScroll(rememberScrollState())){
-    if(!s.uri.startsWith("https://"))TextButton({option=null;mp3=s}){Text("Sačuvaj kao MP3")}
-    if(s.type=="Podcast")TextButton({enqueue(Uri.parse(s.uri),s.title);option=null;page=3;detail=false}){Text("Preuzmi epizodu")}
+    if(!s.uri.startsWith("https://"))TextButton({option=null;mp3=s}){Text(tr("Sačuvaj kao MP3"))}
+    if(s.type=="Podcast")TextButton({enqueue(Uri.parse(s.uri),s.title);option=null;page=3;detail=false}){Text(tr("Preuzmi epizodu"))}
     Text("Plejlista • "+activeList,color=muted)
-    TextButton({hearts=if(s.uri in hearts)hearts-s.uri else hearts+s.uri;save();option=null}){Text(if(s.uri in hearts)"Ukloni iz omiljenih" else "Dodaj u omiljene")}
-    TextButton({mix=if(s.uri in mix)mix-s.uri else mix+s.uri;save();option=null}){Text(if(s.uri in mix)"Ukloni iz plejliste" else "Dodaj u plejlistu")}
-    TextButton({c?.addMediaItem(s.item());option=null}){Text("Dodaj u red reprodukcije")}
-    if(s!=demo&&s.type!="Preuzeto"&&s.type!="Video offline")TextButton({songs.remove(s);mix=mix-s.uri;hearts=hearts-s.uri;save();option=null}){Text("Ukloni iz biblioteke")}
-   }},confirmButton={TextButton({option=null}){Text("Zatvori")}})
+    TextButton({hearts=if(s.uri in hearts)hearts-s.uri else hearts+s.uri;save();option=null}){Text(tr(if(s.uri in hearts)"Ukloni iz omiljenih" else "Dodaj u omiljene"))}
+    TextButton({mix=if(s.uri in mix)mix-s.uri else mix+s.uri;save();option=null}){Text(tr(if(s.uri in mix)"Ukloni iz plejliste" else "Dodaj u plejlistu"))}
+    TextButton({c?.addMediaItem(s.item());option=null}){Text(tr("Dodaj u red reprodukcije"))}
+    if(s!=demo&&s.type!="Preuzeto"&&s.type!="Video offline")TextButton({songs.remove(s);mix=mix-s.uri;hearts=hearts-s.uri;save();option=null}){Text(tr("Ukloni iz biblioteke"))}
+   }},confirmButton={TextButton({option=null}){Text(tr("Zatvori"))}})
   }
-  if(failedOnline.isNotBlank())AlertDialog(onDismissRequest={failedOnline=""},title={Text("Strim nije dostupan")},text={Text("Servis je odbio ili prekinuo vezu. Probaj drugi kvalitet ili otvori originalni plejer.")},confirmButton={
-   TextButton({val address=failedOnline;failedOnline="";val id=videoId(address);if(id!=null){controller?.pause();yt=id}else web(address)}){Text("Otvori original")}
-  },dismissButton={TextButton({failedOnline="";detail=false;page=1}){Text("Pretraga")}})
+  if(failedOnline.isNotBlank())AlertDialog(onDismissRequest={failedOnline=""},title={Text(tr("Strim nije dostupan"))},text={Text(tr("Servis je odbio ili prekinuo vezu. Probaj drugi kvalitet ili otvori originalni plejer."))},confirmButton={
+   TextButton({val address=failedOnline;failedOnline="";val id=videoId(address);if(id!=null){controller?.pause();yt=id}else web(address)}){Text(tr("Otvori original"))}
+  },dismissButton={TextButton({failedOnline="";detail=false;page=1}){Text(tr("Pretraga"))}})
   if(studio)Studio{studio=false}
-  mp3?.let{x->AlertDialog(onDismissRequest={mp3=null},title={Text("Izvoz u MP3")},text={Column{
-   Text("Izaberi kvalitet. Ostavi aplikaciju otvorenu do završetka.")
+  mp3?.let{x->AlertDialog(onDismissRequest={mp3=null},title={Text(tr("Izvoz u MP3"))},text={Column{
+   Text(tr("Izaberi kvalitet. Ostavi aplikaciju otvorenu do završetka."))
    listOf(128,192,256,320).forEach{b->TextButton({if(!busy){rate=b;exportTrack=x;export.launch(x.title.substringBeforeLast('.')+".mp3");mp3=null}else msg("Sačekaj prethodnu konverziju")}){Text("$b kbps")}}
-  }},confirmButton={TextButton({mp3=null}){Text("Zatvori")}})}
-  if(settings)AlertDialog(onDismissRequest={settings=false},title={Text("MediaCore 0.9 • Beta")},text={Column(Modifier.verticalScroll(rememberScrollState())){
-   TextButton({settings=false;studio=true}){Text("Audio Studio")}
-   TextButton({settings=false;drive=true}){Text("Režim vožnje")}
-   OutlinedTextField(youtubeKey,{youtubeKey=it.trim()},singleLine=true,label={Text("YouTube API ključ")},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
-   Text("Opcioni ključ za zvaničnu API pretragu. NewPipe radi bez ključa.",fontSize=13.sp)
+  }},confirmButton={TextButton({mp3=null}){Text(tr("Zatvori"))}})}
+  if(settings)AlertDialog(onDismissRequest={settings=false},title={Text(tr("MediaCore 1.0"))},text={Column(Modifier.verticalScroll(rememberScrollState())){
+   TextButton({settings=false;studio=true}){Text(tr("Audio Studio"))}
+   TextButton({settings=false;drive=true}){Text(tr("Režim vožnje"))}
+   OutlinedTextField(youtubeKey,{youtubeKey=it.trim()},singleLine=true,label={Text(tr("YouTube API ključ"))},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+   Text(tr("Opcioni ključ za zvaničnu API pretragu. NewPipe radi bez ključa."),fontSize=13.sp)
+   Row(verticalAlignment=Alignment.CenterVertically){Text(tr("English     "));Switch(english,{english=it;prefs.edit().putBoolean("english",it).apply()})}
+   Row(verticalAlignment=Alignment.CenterVertically){Text(tr("Početni miks")+"   ");Switch(hero,{hero=it;prefs.edit().putBoolean("hero",it).apply()})}
+   TextButton({saveBackup.launch("MediaCore-backup.json")}){Text(tr("Rezervna kopija"))}
+   TextButton({importBackup.launch(arrayOf("application/json","text/plain"));settings=false}){Text(tr("Spoji iz kopije"))}
+   Text(tr("Kopija čuva liste i veze do fajlova. Ne sadrži muziku."),fontSize=12.sp)
    Updates()
-   Text("MediaCore • GPLv3 • NewPipeExtractor v0.27.2",fontSize=12.sp)
-   Text("MP3 • Jump3r 1.0.5 • LGPL 2.1+",fontSize=12.sp)
-   TextButton({web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/")}){Text("Izvorni kod MP3 biblioteke")}
-   Row(verticalAlignment=Alignment.CenterVertically){Text("AMOLED crna   ");Switch(dark,{dark=it;save()})}
-   Text("Lokalna biblioteka • Bez naloga",fontSize=13.sp)
-  }},confirmButton={TextButton({settings=false}){Text("Gotovo")}})
+   Text(tr("MediaCore • GPLv3 • NewPipeExtractor v0.27.2"),fontSize=12.sp)
+   Text(tr("MP3 • Jump3r 1.0.5 • LGPL 2.1+"),fontSize=12.sp)
+   TextButton({web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/")}){Text(tr("Izvorni kod MP3 biblioteke"))}
+   Row(verticalAlignment=Alignment.CenterVertically){Text(tr("AMOLED crna   "));Switch(dark,{dark=it;save()})}
+   Text(tr("Lokalna biblioteka • Bez naloga"),fontSize=13.sp)
+  }},confirmButton={TextButton({settings=false}){Text(tr("Gotovo"))}})
   if(link)AlertDialog(onDismissRequest={link=false},title={Text(if(page==3)"Preuzimanje" else "Internet radio")},text={Column{
-   OutlinedTextField(name,{name=it},label={Text("Naziv")},singleLine=true)
-   OutlinedTextField(url,{url=it},label={Text("https://…")},singleLine=true)
+   OutlinedTextField(name,{name=it},label={Text(tr("Naziv"))},singleLine=true)
+   OutlinedTextField(url,{url=it},label={Text(tr("https://…"))},singleLine=true)
   }},confirmButton={TextButton({
    val u=Uri.parse(url.trim())
    if(u.scheme!="https"||u.host.isNullOrEmpty()||name.isBlank())msg("Unesi naziv i HTTPS link")
    else{if(page==3)enqueue(u,name) else add(Track(u.toString(),name,"Radio"));name="";url="";link=false}
-  }){Text("Dodaj")}},dismissButton={TextButton({link=false}){Text("Otkaži")}})
+  }){Text(tr("Dodaj"))}},dismissButton={TextButton({link=false}){Text(tr("Otkaži"))}})
  }
  fun stamp(v:Long)="%d:%02d".format(v/60000,v/1000%60)
  @Composable fun PlayerView(t:Track,c:MediaController,options:()->Unit){
@@ -371,7 +408,12 @@ class Main:ComponentActivity(){
   BackHandler(full){full=false}
   val cover by produceState<android.graphics.Bitmap?>(null,t.uri){value=null;if(!video)value=artwork(t)}
   val compact=pip||full&&video
-  Column(Modifier.fillMaxSize().then(if(compact)Modifier else Modifier.verticalScroll(rememberScrollState()).padding(18.dp)),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){
+  val tint by animateColorAsState(if(dark)Color.Black else cover?.let{Color(it.getPixel(it.width/2,it.height/3))}?:Color(0xff50338a),label="Album")
+  var words by remember(t.uri){mutableStateOf(false)}
+  if(words)AlertDialog(onDismissRequest={words=false},title={Label(t.title,18)},text={Column(Modifier.verticalScroll(rememberScrollState())){
+   Text(remember(tagVersion,t.uri){prefs.getString("words"+t.uri,null)?:tr("Uvezi svoj TXT ili LRC fajl.")})
+  }},confirmButton={TextButton({lyricsFor=t;lyricImport.launch(arrayOf("text/*","application/octet-stream","application/x-subrip"))}){Text(tr("Uvezi tekst"))}},dismissButton={TextButton({words=false}){Text(tr("Zatvori"))}})
+  Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint.copy(alpha=.5f),Color.Transparent))).then(if(compact)Modifier else Modifier.verticalScroll(rememberScrollState()).padding(18.dp)),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp)){
    if(!compact)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
     TextButton({detail=false}){Label("⌄",24)}
     Label("M E D I A C O R E",12,violet,true)
@@ -395,6 +437,7 @@ class Main:ComponentActivity(){
    if(!compact){
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
      if(video)Pill("Ceo ekran"){full=true}
+     if(!video)Pill("Tekst"){words=true}
      Pill("Red"){queueOpen=true}
      Pill("− 10 s"){c.seekTo((c.currentPosition-10000).coerceAtLeast(0))}
      Pill("+ 10 s"){c.seekTo(c.currentPosition+10000)}
