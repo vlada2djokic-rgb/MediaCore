@@ -1,26 +1,42 @@
-# MediaCore 1.0.0
+# MediaCore 1.1.0
 
-Android 9+, paket rs.mediacore.mobile, versionCode 10. Projekat koristi Kotlin, Jetpack Compose, Media3, Room i zaseban Java modul sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 11. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Instalacija
 
-Koristi potpisani APK iz ZIP arhive i izaberi Ažuriraj preko privatne verzije 0.8 ili 0.9. Zadrži staru instalaciju ako Android prijavi sukob potpisa. Razvojni APK sa GitHub Actions koristi zaseban ključ. Pri prvom pokretanju postojeći indeks iz SharedPreferences prelazi u lokalnu Room bazu. Stari indeks ostaje za oporavak.
+APK je u odeljku Releases.
+
+- **MediaCore-x.y.z.apk** je potpisan privatnim ključem i instalira se preko ranije potpisane verzije. Podaci ostaju.
+- **MediaCore-x.y.z-test.apk** nastaje kad ključ nije podešen u repozitorijumu. Ima zaseban paket (rs.mediacore.mobile.test), pa se instalira pored postojeće aplikacije i ne vidi njene podatke. Prenesi ih kroz Podešavanja → Rezervna kopija i Vrati iz kopije. Foldere sa muzikom prvo ponovo dodaj, jer Android dozvolu daje posebno svakoj aplikaciji. Svako test izdanje ima drugi ključ, pa pre sledećeg ukloni prethodno.
 
 ## Rad sa aplikacijom
 
-- Početna nudi miks, preporuke Za tebe i probnu melodiju Aurora. Prevuci glavni sadržaj levo ili desno za promenu kartice. Kontrole možeš prebaciti na engleski. Deo dodatnih poruka ostaje na srpskom.
-- Uvezi audio ili video ili u Biblioteci izaberi Skeniraj folder. Odobrenje čitanja se čuva za izabrane lokacije. Uvoz je ograničen na 20.000 stavki po folderu. Statistika prikazuje trajanje slušanja od verzije 1.0. Duplikati su kandidati sa podudarnim nazivima. Ništa se automatski ne briše.
-- U Biblioteci možeš kreirati plejliste, birati aktivnu listu, spajati sadržaj M3U i izvoziti reference. Meni sa tri tačke služi za omiljene stavke, listu i izvoz MP3 iz lokalnih fajlova. Za konverziju su podržani ulazi koje Android dekodira u 16-bitni mono ili stereo PCM. Ne zatvaraj aplikaciju do završetka.
-- Podešavanja nude Rezervnu kopiju i Spajanje iz kopije. JSON sadrži reference na fajlove, plejliste, omiljene i internet obeleživače. Čuvaj ga privatno. Ne kopira audio, video, preuzimanja, dozvole, istoriju ni ključeve. Obnova zadržava postojeće stavke. Za drugi telefon ponovo odobri pristup lokalnim folderima.
-- Audio Studio nudi profile, ekvilajzer uređaja i opciono preklapanje lokalnih pesama od 2, 4 ili 6 sekundi pri normalnoj brzini. Sa isključenim preklapanjem Media3 preuzima kontinuitet između kompatibilnih zapisa. Red može sadržati do 300 stavki pri pokretanju iz biblioteke. Za tekst pesme uvezi svoj TXT ili LRC do 65.536 znakova. Tekst se prikazuje bez vremenske sinhronizacije.
-- Pretraga nudi YouTube, SoundCloud i Bandcamp bez API ključa. Dodirni rezultat za opcije ili ＋ za kolekciju Sačuvano. Podržane su prva stranica i prvi odeljak kanala. Izbor Automatski preferira audio na ograničenoj mreži i adaptivni HLS na ostalim mrežama. Dostupnost strimova zavisi od izvora. Za HTTP 403 koristi originalni plejer. NewPipe ne garantuje dostupnost svih servisa. Za zvaničnu YouTube API pretragu opcioni ključ se koristi samo tokom sesije.
-- Za lokalne snimke postoje kontrole punog ekrana, premotavanje dvostrukim dodirom i PiP. Radio i podcasti koriste HTTPS. Koristi samo dozvoljena preuzimanja. Android DownloadManager upravlja direktnim fajlovima, a otvaranje kartice Preuzeto registruje ih u biblioteci. Deinstalacija uklanja privatne fajlove aplikacije. Zaštiti izvoze sa privatnim linkovima. Android Auto zahteva podržano vozilo i odgovarajuće uslove distribucije.
+- **Početna**: nastavak slušanja, miks, nedavno slušano i preporuke.
+- **Pretraga**: YouTube, SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije.
+- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
+- **Biblioteka**: uvoz fajlova i foldera, pretraga bez kvačica, plejliste, M3U, istorija, statistika i mogući duplikati. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
+- **Plejer**: red, tekst pesme (TXT ili LRC sa vremenom), tajmer, brzina, ekvilajzer, ceo ekran i mali prozor.
+- **Rezervna kopija** čuva reference, liste, omiljeno i obeleživače, ali ne i same fajlove. Čuvaj je privatno.
 
-## Ažuriranje i izrada
+Dostupnost sadržaja zavisi od izvora. Zaštićen (DRM) sadržaj nije podržan i aplikacija ne zaobilazi provere izvora. Preuzimaj samo sadržaj za koji imaš dozvolu.
 
-Opcionalno unesi pouzdani HTTPS URL JSON dokumenta sa poljima versionCode (broj) i url (HTTPS adresa na istom hostu). Provera se obavlja pri otvaranju jednom dnevno ili ručno. Za direktni .apk bez preusmerenja pre instalacije se proveravaju paket, verzija i sertifikat. Android traži potvrdu korisnika. Nema unapred podešenog servera ili automatskog objavljivanja potpisanih verzija. GitHub Actions jednom dnevno proverava izdanje NewPipeExtractor i izveštava u sažetku provere.
+## Izrada
 
-JDK 21, SDK 35, Gradle 8.10.2. Pokreni ./gradlew :provider:test assembleRelease (Windows gradlew.bat). JitPack se koristi samo za com.github.TeamNewPipe. Privatni ključ se ne nalazi u projektu. Android workflow testira modul, gradi APK i obavlja osnovne provere u emulatoru. Razvojni APK nije za nadogradnju potpisane verzije.
+JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug` (Windows: `gradlew.bat`). Provera sa pravim izvorima: `./gradlew :provider:test -Plive`.
+
+| Fajl | Uloga |
+| --- | --- |
+| `src/Hub.kt`, `Catalog.java` | stanje i Room baza |
+| `src/Downloads.kt`, `Mux.kt`, `Convert.kt` | red preuzimanja, spajanje i MP3 |
+| `src/Streams.kt`, `Playback.kt` | adrese strimova i servis za reprodukciju |
+| `provider/.../Pipes.java`, `Fetch.java` | izvori i preuzimanje u delovima |
+| `src/Main.kt`, `Screens.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
+
+### Izdanje
+
+Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum.
+
+U aplikaciji može da se unese HTTPS adresa JSON dokumenta sa poljima `versionCode` i `url` (isti host). Pre instalacije se proveravaju paket, verzija i sertifikat.
 
 ## Licence
 

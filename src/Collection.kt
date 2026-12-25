@@ -1,123 +1,242 @@
 package rs.mediacore.alpha
-import android.net.Uri
-import org.json.*
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-fun Main.loadDatabase(){
- Catalog.serial.execute{
-  val result=runCatching{
-   val db=Catalog.get(this).entries()
-   if(!prefs.getBoolean("roomReady",false)){
-    val a=JSONArray(prefs.getString("songs","[]"))
-    val old=List(a.length()){i->val t=a.getJSONArray(i);Catalog.Row(t.getString(0),t.getString(1),t.getString(2),i)}
-    db.replace(old)
-    prefs.edit().putBoolean("roomReady",true).commit()
-   }
-   db.all().map{Track(it.uri,it.title,it.kind)}
-  }
-  runOnUiThread{
-   if(!isDestroyed){
-    result.onSuccess{songs.addAll(it);loaded=true}.onFailure{status="Biblioteka nije učitana. Ponovo pokreni aplikaciju."}
-   }
-  }
- }
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import kotlinx.coroutines.*
+import org.json.*
+import java.io.File
+
+fun bookmarks(): List<Pipes.Entry> = runCatching { JSONArray(Hub.prefs.getString("bookmarks", "[]")).entries() }.getOrDefault(emptyList())
+private fun JSONArray.entries() = List(length()) { val x = getJSONArray(it); Pipes.Entry(x.getString(0), x.getString(1), x.getString(2), x.getString(3), x.getString(4)) }
+private fun List<Pipes.Entry>.json() = JSONArray().also { a -> forEach { a.put(JSONArray(listOf(it.title, it.url, it.kind, it.author, it.image))) } }.toString()
+fun bookmark(e: Pipes.Entry) {
+    val list = bookmarks()
+    val add = list.none { it.url == e.url }
+    Hub.prefs.edit().putString("bookmarks", (if (add) listOf(e) + list else list.filter { it.url != e.url }).json()).apply()
+    Hub.say(if (add) "Sačuvano u obeleživačima" else "Uklonjeno iz obeleživača")
 }
-fun Main.persistTracks(){
- if(!loaded)return
- val snapshot=songs.drop(1)
- if(snapshot==lastStored)return
- lastStored=snapshot
- Catalog.serial.execute{
-  runCatching{
-   Catalog.get(this).entries().replace(snapshot.mapIndexed{i,t->Catalog.Row(t.uri,t.title,t.type,i)})
-  }.onFailure{runOnUiThread{lastStored=null;msg("Upis u biblioteku nije uspeo.")}}
- }
-}
-fun Main.backup(destination:Uri){
- val tracks=songs.drop(1)
- val saved=prefs.all.filterKeys{it.startsWith("list:")||it in setOf("mix","active","bookmarks")}
- val favorites=hearts
- Thread{
-  val ok=runCatching{
-   val a=JSONArray()
-   for(t in tracks)a.put(JSONArray(listOf(t.uri,t.title,t.type)))
-   val info=JSONObject().put("format",1).put("tracks",a).put("favorites",JSONArray(favorites)).put("prefs",JSONObject(saved))
-   contentResolver.openOutputStream(destination,"wt")!!.bufferedWriter().use{it.write(info.toString())}
-  }.isSuccess
-  runOnUiThread{msg(if(ok)"Kopija je sačuvana" else "Upis kopije nije uspeo")}
- }.start()
-}
-fun Main.restore(source:Uri){
- Thread{
-  val result=runCatching{
-   val buf=StringBuilder()
-   contentResolver.openInputStream(source)!!.bufferedReader().use{reader->
-    val bytes=CharArray(8192)
-    while(true){val n=reader.read(bytes);if(n<0)break;require(buf.length+n<=16000000);buf.append(bytes,0,n)}
-   }
-   val obj=JSONObject(buf.toString());require(obj.getInt("format")==1)
-   val a=obj.getJSONArray("tracks");require(a.length()<=30000)
-   val tracks=List(a.length()){i->val t=a.getJSONArray(i);Track(t.getString(0),t.getString(1),t.getString(2))}.filter{
-    val u=Uri.parse(it.uri)
-    when(u.scheme){
-     "https"->!u.host.isNullOrBlank()
-     "content"->contentResolver.persistedUriPermissions.any{p->p.uri==u||android.provider.DocumentsContract.isTreeUri(p.uri)&&u.toString().startsWith(p.uri.toString()+"/")}
-     "file"->java.io.File(u.path!!).canonicalFile.parentFile==getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.canonicalFile
-     else->false
+
+fun backup(target: Uri) {
+    val root = JSONObject().put("format", 1)
+        .put("tracks", JSONArray().also { a -> Hub.songs.drop(1).forEach { a.put(JSONArray(listOf(it.uri, it.title, it.type))) } })
+        .put("favorites", JSONArray(Hub.hearts))
+    val prefs = JSONObject().put("active", Hub.activeList).put("bookmarks", bookmarks().json())
+    Hub.lists.forEach { (name, uris) -> prefs.put("list:$name", JSONArray(uris).toString()) }
+    root.put("prefs", prefs)
+    Hub.scope.launch {
+        val ok = withContext(Dispatchers.IO) { runCatching { Hub.app.contentResolver.openOutputStream(target, "wt")!!.bufferedWriter().use { it.write(root.toString()) } }.isSuccess }
+        Hub.say(if (ok) "Kopija je sačuvana" else "Upis kopije nije uspeo")
     }
-   }
-   val p=obj.getJSONObject("prefs")
-   val lists=p.keys().asSequence().filter{it.startsWith("list:")}.associate{key->key.removePrefix("list:") to JSONArray(p.getString(key)).strings()}
-   val b=JSONArray(p.optString("bookmarks","[]"))
-   val pins=List(b.length()){i->val x=b.getJSONArray(i);Pipes.Entry(x.getString(0),x.getString(1),x.getString(2),x.getString(3),x.getString(4))}.filter{it.url.startsWith("https://")}
-   val fav=obj.getJSONArray("favorites").strings()
-   runOnUiThread{
-    val existing=songs.map{it.uri}.toMutableSet()
-    val extra=tracks.filter{existing.add(it.uri)}
-    songs.addAll(extra)
-    hearts=hearts+fav.filter{it in existing}
-    val editor=prefs.edit()
-    lists.forEach{(key,ids)->
-     val prev=JSONArray(prefs.getString("list:$key","[]")).strings()
-     val combined=(prev+ids.filter{it in existing}).distinct()
-     editor.putString("list:$key",JSONArray(combined).toString())
-     if(key==activeList)mix=combined
+}
+
+class Restored(val tracks: List<Track>, val skipped: Int, val lists: Map<String, List<String>>, val favorites: List<String>, val pins: List<Pipes.Entry>)
+
+/** Checks a backup before anything is changed. [reachable] tells whether a local address can be opened here. */
+fun readBackup(text: String, reachable: (String) -> Boolean): Restored {
+    val root = JSONObject(text)
+    require(root.getInt("format") == 1)
+    val a = root.getJSONArray("tracks")
+    val all = List(a.length()) { i -> val t = a.getJSONArray(i); Track(t.getString(0), t.getString(1), t.getString(2)) }
+    val tracks = all.filter { if (it.uri.startsWith("https://")) it.uri.length > 8 else reachable(it.uri) }
+    val p = root.getJSONObject("prefs")
+    val lists = p.keys().asSequence().filter { it.startsWith("list:") }.associate { it.removePrefix("list:") to JSONArray(p.getString(it)).strings() }
+    return Restored(tracks, all.size - tracks.size, lists, root.getJSONArray("favorites").strings(), JSONArray(p.optString("bookmarks", "[]")).entries().filter { it.url.startsWith("https://") })
+}
+
+fun restore(source: Uri) {
+    Hub.scope.launch {
+        val data = withContext(Dispatchers.IO) {
+            runCatching {
+                val size = Hub.app.contentResolver.openAssetFileDescriptor(source, "r")?.use { it.length } ?: -1
+                require(size < 100_000_000)
+                val text = Hub.app.contentResolver.openInputStream(source)!!.bufferedReader().use { it.readText() }
+                val granted = Hub.app.contentResolver.persistedUriPermissions.map { it.uri }
+                val own = listOfNotNull(Hub.app.getExternalFilesDir(null)).map { it.canonicalPath }
+                readBackup(text) { address ->
+                    val u = Uri.parse(address)
+                    when (u.scheme) {
+                        "content" -> granted.any { it == u || DocumentsContract.isTreeUri(it) && address.startsWith("$it/") } ||
+                            u.authority == MediaStore.AUTHORITY && runCatching { Hub.app.contentResolver.openFileDescriptor(u, "r")!!.close() }.isSuccess
+                        "file" -> File(u.path!!).canonicalFile.let { f -> f.exists() && own.any { f.path.startsWith("$it/") } }
+                        else -> false
+                    }
+                }
+            }.getOrNull()
+        }
+        if (data == null) { Hub.say("Fajl nije ispravna MediaCore kopija"); return@launch }
+        Hub.ready {
+            val fresh = Hub.add(data.tracks)
+            val known = Hub.songs.mapTo(HashSet()) { it.uri }
+            Hub.hearts = Hub.hearts + data.favorites.filter { it in known }
+            Hub.lists = Hub.lists + data.lists.mapValues { (name, uris) -> (Hub.lists[name].orEmpty() + uris.filter { it in known }).distinct() }
+            Hub.saveLists()
+            Hub.prefs.edit().putString("bookmarks", (bookmarks() + data.pins).distinctBy { it.url }.json()).apply()
+            Hub.say("Vraćeno stavki: ${fresh.size}" + if (data.skipped > 0) ". Bez pristupa: ${data.skipped}. Dodaj foldere pa ponovi." else "")
+        }
     }
-    val all=JSONArray()
-    (savedEntries()+pins).distinctBy{it.url}.forEach{all.put(JSONArray(listOf(it.title,it.url,it.kind,it.author,it.image)))}
-    editor.putString("bookmarks",all.toString()).apply()
-    names=(names+lists.keys).distinct();save();status="Obnova • dodato ${extra.size}, ukupno lista ${names.size}"
-   }
-  }
-  if(result.isFailure)runOnUiThread{msg("Neispravna ili prevelika kopija")}
- }.start()
 }
-fun JSONArray.strings()=List(length()){getString(it)}
-fun Main.smart(category:String):List<Track>{
- val tracks=songs.filterNot{it.type.startsWith("Video")||it.type=="Radio"}
- fun plays(t:Track)=prefs.getInt("plays"+t.uri,0)
- val artists=tracks.filter{it.uri in hearts||plays(it)>1}.mapNotNull{prefs.getString("artist"+it.uri,null)?.takeIf{a->a.isNotBlank()}}.toSet()
- return when(category){
-  "Duplikati"->songs.groupBy{normalize(it.title.substringBeforeLast('.')).trim()}.values.filter{it.size>1}.flatten()
-  "Zaboravljeno"->tracks.filter{plays(it)>0}.sortedBy{prefs.getLong("time"+it.uri,0)}
-  "Novo"->tracks.asReversed().take(40)
-  else->tracks.sortedByDescending{(if(it.uri in hearts)5 else 0)+(if(prefs.getString("artist"+it.uri,null) in artists)4 else 0)+plays(it).coerceAtMost(6)+(if(plays(it)==0)2 else 0)}.take(30)
- }
+
+// ---- M3U ----
+
+fun writeM3u(target: Uri) {
+    val byUri = Hub.songs.associateBy { it.uri }
+    val text = buildString {
+        appendLine("#EXTM3U")
+        Hub.mix.forEach { uri -> byUri[uri]?.let { appendLine("#EXTINF:-1," + it.title.replace(Regex("[\\r\\n]+"), " ")); appendLine(uri) } }
+    }
+    Hub.scope.launch {
+        // "wt" also truncates a longer file that already exists under this name.
+        val ok = withContext(Dispatchers.IO) { runCatching { Hub.app.contentResolver.openOutputStream(target, "wt")!!.bufferedWriter().use { it.write(text) } }.isSuccess }
+        Hub.say(if (ok) "Plejlista je sačuvana" else "Izvoz nije uspeo")
+    }
 }
-@Composable fun Main.Statistics(){
- val entries=songs.sortedByDescending{prefs.getLong("ms"+it.uri,0)}
- Column(Modifier.fillMaxWidth().background(panel,androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(16.dp)){
-  Label("Slušanje na uređaju",17,violet,true)
-  val minutes=prefs.getLong("elapsed",0)/60000
-  Label("${minutes/60} h ${minutes%60} min  •  ${hearts.size} omiljenih",20)
-  entries.filter{prefs.getLong("ms"+it.uri,0)>0}.take(5).forEach{Label("${prefs.getLong("ms"+it.uri,0)/1000} s   ·   ${it.title}",13,muted)}
-  Text(tr("Vreme reprodukcije od verzije 1.0"),fontSize=12.sp,color=muted)
- }
+
+/** Returns new tracks and the addresses of all recognized entries, in file order. */
+fun parseM3u(lines: Sequence<String>, songs: List<Track>): Pair<List<Track>, List<String>> {
+    val byUri = songs.associateBy { it.uri }
+    val byTitle = songs.asReversed().associateBy { it.title }
+    val fresh = LinkedHashMap<String, Track>()
+    val entries = mutableListOf<String>()
+    var title = ""
+    lines.take(50_000).forEach { raw ->
+        val line = raw.trim().removePrefix("\uFEFF")
+        if (line.startsWith("#EXTINF")) title = line.substringAfter(",", "")
+        else if (line.isNotBlank() && !line.startsWith("#")) {
+            val found = byUri[line] ?: byTitle[line.substringAfterLast('/').substringAfterLast('\\')]
+            if (found != null) entries += found.uri
+            else if (line.startsWith("https://")) { fresh.getOrPut(line) { Track(line, title.ifBlank { line.take(50) }, if (Pipes.supported(line)) "Internet" else "Radio") }; entries += line }
+            title = ""
+        }
+    }
+    return fresh.values.toList() to entries.distinct()
+}
+fun readM3u(source: Uri) {
+    Hub.ready {
+        val songs = Hub.songs.toList()
+        Hub.scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { Hub.app.contentResolver.openInputStream(source)!!.bufferedReader().useLines { parseM3u(it, songs) } }.getOrNull() }
+            if (result == null) { Hub.say("Greška pri uvozu"); return@launch }
+            Hub.add(result.first)
+            Hub.lists = Hub.lists + (Hub.activeList to (Hub.mix + result.second).distinct())
+            Hub.saveLists()
+            Hub.say("Učitano stavki: ${result.second.size}")
+        }
+    }
+}
+
+// ---- Import and tags ----
+
+fun importFiles(uris: List<Uri>) {
+    Hub.scope.launch {
+        val found = withContext(Dispatchers.IO) {
+            uris.mapNotNull { u ->
+                runCatching {
+                    Hub.app.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val name = Hub.app.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: u.lastPathSegment ?: "Snimak"
+                    Track(u.toString(), name, if (Hub.app.contentResolver.getType(u)?.startsWith("video") == true) "Video" else "Muzika")
+                }.getOrNull()
+            }
+        }
+        Hub.ready {
+            val fresh = Hub.add(found)
+            Hub.say(if (found.size < uris.size) "Neki fajlovi nisu dostupni. Dodato: ${fresh.size}" else "Dodato stavki: ${fresh.size}")
+            scanTags()
+        }
+    }
+}
+
+fun importFolder(root: Uri) {
+    if (Hub.busy) { Hub.say("Sačekaj završetak prethodnog zadatka"); return }
+    Hub.busy = true
+    Hub.status = text("Čitam folder…")
+    Hub.scope.launch {
+        var skipped = 0
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = Hub.app.contentResolver
+                resolver.takePersistableUriPermission(root, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val folders = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(root)))
+                val visited = HashSet<String>()
+                val out = mutableListOf<Track>()
+                while (folders.isNotEmpty() && out.size < 20000) {
+                    val id = folders.removeFirst()
+                    if (!visited.add(id)) continue
+                    // One unreadable subfolder must not cancel the rest.
+                    runCatching {
+                        resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(root, id), arrayOf("document_id", "mime_type", "_display_name"), null, null, null)!!.use { c ->
+                            while (c.moveToNext() && out.size < 20000) {
+                                val key = c.getString(0); val type = c.getString(1) ?: ""; val name = c.getString(2) ?: key
+                                if (type == DocumentsContract.Document.MIME_TYPE_DIR) folders.add(key)
+                                else if (type.startsWith("audio/") && !type.contains("mpegurl") || type.startsWith("video/")) out += Track(DocumentsContract.buildDocumentUriUsingTree(root, key).toString(), name, if (type.startsWith("audio/")) "Muzika" else "Video")
+                            }
+                        }
+                    }.onFailure { if (visited.size == 1) throw it; skipped++ }
+                }
+                out
+            }.getOrNull()
+        }
+        Hub.busy = false
+        Hub.status = ""
+        if (found == null) { Hub.say("Ne mogu da pročitam folder"); return@launch }
+        Hub.ready {
+            val fresh = Hub.add(found)
+            Hub.say("Dodato stavki: ${fresh.size}" + (if (skipped > 0) ". Nedostupnih foldera: $skipped" else "") + if (found.size >= 20000) ". Dostignuto je ograničenje od 20.000." else "")
+            scanTags()
+        }
+    }
+}
+
+private var scanning: Job? = null
+/** Reads missing tags. Also called at start, so an interrupted scan continues. */
+fun scanTags() {
+    if (scanning?.isActive == true) return
+    scanning = Hub.scope.launch {
+        while (true) {
+            val todo = Hub.songs.filter { (it.type == "Muzika" || it.type == "Video") && it.uri.startsWith("content:") && Hub.info[it.uri]?.scanned != true }
+            if (todo.isEmpty()) break
+            for (part in todo.chunked(50)) {
+                val found = withContext(Dispatchers.IO) {
+                    part.associate { t ->
+                        val m = android.media.MediaMetadataRetriever()
+                        t.uri to try {
+                            m.setDataSource(Hub.app, Uri.parse(t.uri))
+                            fun tag(key: Int) = m.extractMetadata(key)?.trim().orEmpty()
+                            Triple(tag(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST), tag(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM), tag(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE))
+                        } catch (e: Exception) { Triple("", "", "") } finally { m.release() }
+                    }
+                }
+                Hub.update(found.mapValues { (uri, tag) -> (Hub.info[uri] ?: Tags()).copy(artist = tag.first, album = tag.second, genre = tag.third, scanned = true) })
+            }
+        }
+    }
+}
+
+// ---- Search and smart lists ----
+
+private val marks = Regex("\\p{Mn}+")
+fun normalize(value: String) = java.text.Normalizer.normalize(value.lowercase().replace("đ", "dj"), java.text.Normalizer.Form.NFD).replace(marks, "")
+
+fun matching(songs: List<Track>, info: Map<String, Tags>, query: String): List<Track> {
+    val parts = normalize(query).split(" ").filter { it.isNotBlank() }
+    if (parts.isEmpty()) return songs
+    return songs.filter { t -> normalize(t.title + " " + (info[t.uri]?.line ?: "")).let { full -> parts.all { it in full } } }
+}
+
+fun smart(category: String, songs: List<Track>, info: Map<String, Tags>, hearts: Set<String>): List<Track> {
+    val music = songs.filterNot { it.video || it.type == "Radio" || it.type == "Podcast" }
+    fun plays(t: Track) = info[t.uri]?.plays ?: 0
+    fun artist(t: Track) = info[t.uri]?.artist?.takeIf { it.isNotBlank() }
+    return when (category) {
+        "Duplikati" -> songs.groupBy { normalize(it.title.substringBeforeLast('.')).trim() + "|" + artist(it).orEmpty() }.values.filter { it.size > 1 }.flatten()
+        "Zaboravljeno" -> music.filter { plays(it) > 0 }.sortedBy { info[it.uri]?.played ?: 0 }
+        "Novo" -> songs.drop(1).asReversed().take(50)
+        "Istorija" -> songs.filter { (info[it.uri]?.played ?: 0) > 0 }.sortedByDescending { info[it.uri]?.played ?: 0 }
+        "Najslušanije" -> songs.filter { plays(it) > 0 }.sortedByDescending { plays(it) }
+        else -> {
+            val liked = music.filter { it.uri in hearts || plays(it) > 1 }.mapNotNull { artist(it) }.toSet()
+            music.sortedByDescending { (if (it.uri in hearts) 5 else 0) + (if (artist(it) in liked) 4 else 0) + plays(it).coerceAtMost(6) + (if (plays(it) == 0) 2 else 0) }.take(30)
+        }
+    }
 }

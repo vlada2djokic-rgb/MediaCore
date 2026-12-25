@@ -16,19 +16,29 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
 import org.schabi.newpipe.extractor.playlist.*;
 
 public final class Pipes {
+ /** Desktop identity: mobile pages lack the data the extractor reads. */
+ public static final String USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
  private Pipes(){}
  public static final class Entry {
   public final String title,url,kind,author,image;
-  public Entry(String t,String u,String k,String a,String img){
-   title=t==null?"":t;url=u;kind=k;author=a==null?"":a;image=img;
+  public final long seconds;
+  public Entry(String t,String u,String k,String a,String img){this(t,u,k,a,img,-1);}
+  public Entry(String t,String u,String k,String a,String img,long s){
+   title=t==null?"":t;url=u;kind=k;author=a==null?"":a;image=img;seconds=s;
   }
  }
  public static final class Choice{
   public final String label,url,ext;
   public final boolean video,hls;
-  public Choice(String l,String u,String e,boolean v,boolean h){
-   label=l;url=u;ext=e;video=v;hls=h;
+  /** Separate sound for a picture-only file, or null. Both parts are joined after download. */
+  public final Choice sound;
+  /** Height in pixels for video, kbps for audio, 0 when unknown. */
+  public final int quality;
+  public Choice(String l,String u,String e,boolean v,boolean h,int q,Choice s){
+   label=l;url=u;ext=e;video=v;hls=h;quality=q;sound=s;
   }
+  /** Identifies the same quality after the address expires. */
+  public String key(){return (video?"v":"a")+":"+quality+":"+ext+(hls?":hls":"")+(sound==null?"":"+");}
  }
  static boolean valid(String url){
   if(url==null)return false;
@@ -42,11 +52,12 @@ public final class Pipes {
    try{
     c.setConnectTimeout(10000);c.setReadTimeout(18000);
     c.setRequestMethod(r.httpMethod());
-    c.setRequestProperty("User-Agent","Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0");
+    c.setRequestProperty("User-Agent",USER_AGENT);
     for(Map.Entry<String,List<String>> h:r.headers().entrySet()){
      c.setRequestProperty(h.getKey(),String.join(", ",h.getValue()));
     }
-    c.setRequestProperty("Accept-Encoding","gzip");
+    boolean partial=c.getRequestProperty("Range")!=null;
+    c.setRequestProperty("Accept-Encoding",partial?"identity":"gzip");
     if(r.dataToSend()!=null){
      c.setDoOutput(true);
      try(OutputStream out=c.getOutputStream()){out.write(r.dataToSend());}
@@ -67,9 +78,22 @@ public final class Pipes {
    }finally{c.disconnect();}
   }
  }
+ /** Whether the address belongs to a service that {@link #media} can read. */
+ public static boolean supported(String url){
+  if(!valid(url))return false;
+  String h=URI.create(url).getHost().toLowerCase(Locale.ROOT);
+  for(String s:new String[]{"youtube.com","youtu.be","soundcloud.com","bandcamp.com"})if(h.equals(s)||h.endsWith("."+s))return true;
+  return false;
+ }
+ /** Names extractor failures without exposing the library to the app: unavailable, captcha or empty. */
+ public static String reason(Throwable e){
+  if(e instanceof org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException)return "unavailable";
+  return e instanceof ReCaptchaException?"captcha":"";
+ }
  private static boolean ready;
  private static synchronized void init(){if(!ready){NewPipe.init(new Net());ready=true;}}
- static List<Entry> collect(List<? extends InfoItem> source){
+ static List<Entry> collect(List<? extends InfoItem> source){return collect(source,32);}
+ static List<Entry> collect(List<? extends InfoItem> source,int limit){
   Map<String,Entry> map=new LinkedHashMap<>();
   for(InfoItem i:source){
    if(!valid(i.getUrl()))continue;
@@ -77,8 +101,8 @@ public final class Pipes {
    if(type.isEmpty())continue;
    String image="";
    for(Image im:i.getThumbnails())if(valid(im.getUrl())){image=im.getUrl();if(im.getWidth()>=180)break;}
-   map.put(i.getUrl(),new Entry(i.getName(),i.getUrl(),type,i instanceof StreamInfoItem?((StreamInfoItem)i).getUploaderName():"",image));
-   if(map.size()>=32)break;
+   map.put(i.getUrl(),new Entry(i.getName(),i.getUrl(),type,i instanceof StreamInfoItem?((StreamInfoItem)i).getUploaderName():"",image,i instanceof StreamInfoItem?((StreamInfoItem)i).getDuration():-1));
+   if(map.size()>=limit)break;
   }
   return new ArrayList<>(map.values());
  }
@@ -95,26 +119,93 @@ public final class Pipes {
  }
  public static List<Entry> open(Entry e)throws Exception{
   init();
-  if(e.kind.equals("Lista"))return collect(PlaylistInfo.getInfo(e.url).getRelatedItems());
+  if(e.kind.equals("Lista"))return collect(PlaylistInfo.getInfo(e.url).getRelatedItems(),100);
   ChannelInfo channel=ChannelInfo.getInfo(e.url);
   if(channel.getTabs().isEmpty())return Collections.emptyList();
   return collect(ChannelTabInfo.getInfo(NewPipe.getServiceByUrl(e.url),channel.getTabs().get(0)).getRelatedItems());
  }
- public static List<Choice> streams(String url)throws Exception{
+ /** Everything the app needs to play or download one item. */
+ public static final class Media{
+  public final String title,author,image;
+  public final long seconds;
+  /** Can be played directly, best first. */
+  public final List<Choice> play;
+  /** Can be saved: video from the highest resolution, then audio from the highest bitrate. */
+  public final List<Choice> save;
+  Media(String t,String a,String i,long s,List<Choice> p,List<Choice> d){title=t;author=a;image=i;seconds=s;play=p;save=d;}
+ }
+ public static Media media(String url)throws Exception{
   init();
   StreamInfo info=StreamInfo.getInfo(url);
-  List<Choice> result=new ArrayList<>();
-  if(valid(info.getHlsUrl()))result.add(new Choice("Adaptivni HLS",info.getHlsUrl(),"m3u8",true,true));
-  for(VideoStream s:info.getVideoStreams())append(result,s,s.getResolution(),true);
-  for(AudioStream s:info.getAudioStreams())append(result,s,s.getAverageBitrate()>0?s.getAverageBitrate()+" kbps":"Audio",false);
+  String image="";int width=-1;
+  for(Image im:info.getThumbnails())if(valid(im.getUrl())&&im.getWidth()>width&&im.getWidth()<=1280){image=im.getUrl();width=im.getWidth();}
+  boolean live=info.getStreamType()==StreamType.LIVE_STREAM||info.getStreamType()==StreamType.AUDIO_LIVE_STREAM;
+  List<Choice> save=live?new ArrayList<>():choices(info.getVideoStreams(),info.getVideoOnlyStreams(),info.getAudioStreams());
+  List<Choice> play=new ArrayList<>();
+  if(valid(info.getHlsUrl()))play.add(new Choice("Adaptivni video",info.getHlsUrl(),"m3u8",true,true,0,null));
+  for(Choice c:live?choices(info.getVideoStreams(),Collections.emptyList(),info.getAudioStreams()):save)if(c.sound==null)play.add(c);
+  return new Media(info.getName(),info.getUploaderName(),image,info.getDuration(),play,save);
+ }
+ /** Finds the wanted quality again with a fresh address, or the closest one of the same kind. */
+ public static Choice again(List<Choice> all,String key){
+  Choice near=null;
+  boolean video=key.startsWith("v");
+  int wanted=0;
+  try{wanted=Integer.parseInt(key.split(":")[1].replace("+",""));}catch(RuntimeException ignored){}
+  for(Choice c:all){
+   if(c.key().equals(key))return c;
+   if(c.video==video&&(near==null||Math.abs(c.quality-wanted)<Math.abs(near.quality-wanted)))near=c;
+  }
+  return near;
+ }
+ /**
+  * YouTube serves picture and sound apart, so each resolution is paired with sound that fits the
+  * same container: H.264 with AAC in MP4 (plays everywhere), otherwise VP9 with Opus in WebM.
+  */
+ static List<Choice> choices(List<VideoStream> muxed,List<VideoStream> silent,List<AudioStream> sounds){
+  List<Choice> audio=new ArrayList<>();
+  for(AudioStream s:sounds){
+   if(!usable(s))continue;
+   AudioTrackType track=s.getAudioTrackType();
+   if(track!=null&&track!=AudioTrackType.ORIGINAL)continue;
+   String ext=extension(s,"m4a");
+   int rate=Math.max(0,s.getAverageBitrate());
+   Choice c=new Choice((rate>0?rate+" kbps":"Audio")+" • "+name(ext),s.getContent(),ext,false,hls(s),rate,null);
+   if(audio.stream().noneMatch(o->o.key().equals(c.key())))audio.add(c);
+  }
+  audio.sort((a,b)->b.quality-a.quality);
+  Choice aac=first(audio,"m4a"),opus=first(audio,"opus");
+  Map<Integer,Choice> video=new TreeMap<>(Collections.reverseOrder());
+  for(VideoStream s:muxed)if(usable(s)){
+   int h=height(s);String ext=extension(s,"mp4");
+   video.putIfAbsent(h,new Choice((h>0?h+"p":"Video")+" • "+name(ext),s.getContent(),ext,true,hls(s),h,null));
+  }
+  for(boolean h264:new boolean[]{true,false})for(VideoStream s:silent){
+   if(!usable(s)||hls(s))continue;
+   String codec=String.valueOf(s.getCodec());
+   boolean match=h264?codec.startsWith("avc1"):codec.startsWith("vp9")||codec.startsWith("vp09");
+   Choice sound=h264?aac:opus;
+   int h=height(s);
+   if(!match||sound==null||sound.hls||video.containsKey(h))continue;
+   String ext=h264?"mp4":"webm";
+   video.put(h,new Choice(h+"p • "+name(ext),s.getContent(),ext,true,false,h,sound));
+  }
+  List<Choice> result=new ArrayList<>(video.values());
+  result.addAll(audio);
   return result;
  }
- static void append(List<Choice> result,Stream s,String label,boolean video){
-  if(!s.isUrl()||!valid(s.getContent()))return;
-  boolean hls=s.getDeliveryMethod()==DeliveryMethod.HLS;
-  if(!hls&&s.getDeliveryMethod()!=DeliveryMethod.PROGRESSIVE_HTTP)return;
-  String ext=hls?"m3u8":s.getFormat()==null?"media":s.getFormat().getSuffix();
-  for(Choice c:result)if(c.url.equals(s.getContent()))return;
-  result.add(new Choice(label+" • "+ext.toUpperCase(Locale.ROOT),s.getContent(),ext,video,hls));
+ private static Choice first(List<Choice> all,String ext){for(Choice c:all)if(c.ext.equals(ext))return c;return null;}
+ private static boolean hls(Stream s){return s.getDeliveryMethod()==DeliveryMethod.HLS;}
+ private static boolean usable(Stream s){
+  return s.isUrl()&&valid(s.getContent())&&(hls(s)||s.getDeliveryMethod()==DeliveryMethod.PROGRESSIVE_HTTP);
+ }
+ private static String extension(Stream s,String fallback){
+  MediaFormat f=s.getFormat();
+  return f==null?fallback:f==MediaFormat.WEBMA_OPUS||f==MediaFormat.OPUS?"opus":f.getSuffix();
+ }
+ private static String name(String ext){return ext.toUpperCase(Locale.ROOT);}
+ private static int height(VideoStream s){
+  java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d+)p").matcher(String.valueOf(s.getResolution()));
+  return m.find()?Integer.parseInt(m.group(1)):0;
  }
 }
