@@ -8,6 +8,7 @@
 <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:icon="@drawable/logo" android:label="MediaCore" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false">
 <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/></provider>
 <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
@@ -17,4 +18,5 @@
 <intent-filter><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>
 <service android:name=".Playback" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaLibraryService"/><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>
 <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
+<service android:name=".FollowJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
 </application></manifest>

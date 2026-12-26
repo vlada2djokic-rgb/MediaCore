@@ -79,11 +79,14 @@ object Downloads {
     fun addAll(items: List<Pipes.Entry>, wish: Wish, list: String) {
         val now = System.currentTimeMillis()
         val sources = items.mapTo(HashSet()) { it.url }
-        val busy = jobs.filter { it.video == wish.video && it.stage != Stage.DONE && it.stage != Stage.FAILED }.mapTo(HashSet()) { it.source }
-        val fresh = items.filter { it.url !in busy }.map { Download(0, it.url, wish.key, it.title.ifBlank { "Snimak" }.trim(), it.author, it.image, wish.label, wish.video, wish.mp3, now, list = list) }
+        // A podcast episode is a ready file, also when it is chosen together with videos.
+        val file = Wish("", "Fajl")
+        val fresh = items.map { it to if (it.kind == "Podcast") file else wish }
+            .filter { (e, w) -> jobs.none { it.source == e.url && it.video == w.video && it.stage != Stage.DONE && it.stage != Stage.FAILED } }
+            .map { (e, w) -> Download(0, e.url, w.key, e.title.ifBlank { "Snimak" }.trim(), e.author, e.image, w.label, w.video, w.mp3, now, list = list) }
         if (fresh.isEmpty()) return
         Hub.scope.launch {
-            jobs.filter { it.stage == Stage.FAILED && it.video == wish.video && it.source in sources }.forEach { drop(it) }
+            jobs.filter { j -> j.stage == Stage.FAILED && j.source in sources && fresh.any { it.source == j.source && it.video == j.video } }.forEach { drop(it) }
             val ids = withContext(Hub.disk) {
                 runCatching { Catalog.get(Hub.app).let { db -> db.runInTransaction(java.util.concurrent.Callable { fresh.map { db.entries().put(it.row()) } }) } }.getOrNull()
             }
@@ -122,7 +125,7 @@ object Downloads {
         // The worker clears its own files when it notices that the job is gone.
         if (job.stage != Stage.RUNNING && job.stage != Stage.JOINING) Hub.scope.launch(Dispatchers.IO) { DownloadService.clear(Hub.app, job.id) }
     }
-    fun forget(uri: String) { jobs.filter { it.uri == uri }.forEach { drop(it) } }
+    fun forget(uris: Set<String>) { jobs.filter { it.uri in uris }.forEach { drop(it) } }
     fun kick() { if (next() != null) DownloadService.start(Hub.app) }
 
     private fun Download.row() = Catalog.Job().also {
@@ -136,7 +139,10 @@ class DownloadService : Service() {
     private var worker: Job? = null
     private var shown = 0L
 
-    override fun onBind(intent: Intent?) = null
+    /** Lets [FollowJob] use the queue in the background, where Android does not allow a visible service to start. */
+    inner class Handle : Binder() { val job get() = worker }
+    override fun onBind(intent: Intent?): IBinder { Hub.start(this); begin(); return Handle() }
+    private fun begin() { if (worker?.isActive != true) worker = scope.launch { work() } }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Hub.start(this)
@@ -144,17 +150,18 @@ class DownloadService : Service() {
         try { ServiceCompat.startForeground(this, NOTE, notification(front()), type) } catch (e: IllegalStateException) { stopSelf(); return START_NOT_STICKY }
         val id = intent?.getLongExtra("id", -1) ?: -1
         when (intent?.action) { "pause" -> Downloads.pause(id); "cancel" -> Downloads.cancel(id) }
-        if (worker?.isActive != true) worker = scope.launch { work() }
+        begin()
         return START_NOT_STICKY
     }
 
     /** Android 15 limits this kind of service to 6 hours a day. The rest continues when the app is opened. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Downloads.jobs.filter { it.stage == Stage.RUNNING || it.stage == Stage.JOINING }.forEach { j -> Downloads.change(j.id) { it.copy(stage = Stage.QUEUED, speed = 0) } }
+        requeue()
         worker?.cancel()
         stopSelf()
     }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    private fun requeue() = Downloads.jobs.filter { it.stage == Stage.RUNNING || it.stage == Stage.JOINING }.forEach { j -> Downloads.change(j.id) { it.copy(stage = Stage.QUEUED, speed = 0) } }
+    override fun onDestroy() { requeue(); scope.cancel(); getSystemService(NotificationManager::class.java).cancel(NOTE); super.onDestroy() }
 
     private lateinit var power: PowerManager.WakeLock
     private lateinit var radio: WifiManager.WifiLock
@@ -189,13 +196,8 @@ class DownloadService : Service() {
     /** Jobs still winding down after a pause. A quick resume must not start a second worker on the same files. */
     private val busy = HashSet<Long>()
     private fun waiting() = Downloads.jobs.firstOrNull { (it.stage == Stage.QUEUED || it.stage == Stage.WAITING) && it.id !in busy }
-    private fun finish() { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
-
-    private fun online(): Boolean {
-        val net = getSystemService(ConnectivityManager::class.java)
-        val caps = net.getNetworkCapabilities(net.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && (!Hub.wifi || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-    }
+    private fun finish() { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); getSystemService(NotificationManager::class.java).cancel(NOTE); stopSelf() }
+    private fun online() = online(this)
 
     private suspend fun run(job: Download) {
         val id = job.id
@@ -215,6 +217,7 @@ class DownloadService : Service() {
                 Hub.update(uri) { it.copy(artist = job.author, image = saved.image, scanned = true) }
                 Downloads.change(id) { it.copy(stage = Stage.DONE, uri = uri, speed = 0, done = saved.size, total = saved.size) }
                 withContext(Dispatchers.IO) { clear(this@DownloadService, id) }
+                if (job.video && !job.direct) Subs.attach(uri, job.source)
                 if (job.list.isNotEmpty()) Hub.collect(job.list, uri, id, Downloads.jobs.filter { it.list == job.list && it.uri.isNotEmpty() }.associate { it.uri to it.id })
                 refused = 0
                 // A long queue reports once, at the end.
@@ -324,6 +327,11 @@ class DownloadService : Service() {
 
     companion object {
         const val OPEN = "rs.mediacore.DOWNLOADS"
+        fun online(context: Context): Boolean {
+            val net = context.getSystemService(ConnectivityManager::class.java)
+            val caps = net.getNetworkCapabilities(net.activeNetwork) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && (!Hub.wifi || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        }
         private const val NOTE = 7
         fun start(context: Context) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }

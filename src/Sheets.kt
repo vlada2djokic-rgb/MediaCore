@@ -22,7 +22,7 @@ import java.io.File
     var mp3 by remember { mutableStateOf(false) }
     val saved = Hub.songs.any { it.uri == t.uri }
     if (delete) {
-        AlertDialog({ delete = false }, { TextButton({ if (Now.id == t.uri) controller?.let { it.stop(); it.clearMediaItems() }; Hub.deleteFile(t); close() }) { Text(text("Obriši"), color = MaterialTheme.colorScheme.error) } },
+        AlertDialog({ delete = false }, { TextButton({ if (Now.id == t.uri) controller?.let { it.stop(); it.clearMediaItems() }; Hub.deleteFiles(listOf(t)); close() }) { Text(text("Obriši"), color = MaterialTheme.colorScheme.error) } },
             title = { Text(text("Obriši fajl")) }, text = { Text(t.title + "\n\n" + text("Fajl će biti trajno obrisan sa telefona.")) }, dismissButton = { TextButton({ delete = false }) { Text(text("Otkaži")) } })
         return
     }
@@ -36,18 +36,20 @@ import java.io.File
                 lists -> { Hub.lists.forEach { (name, uris) -> Line(Icons.Queue, name, "${uris.size}", trailing = { if (t.uri in uris) Icon(Icons.Check, null, tint = violet) }) { if (!saved) { Hub.add(listOf(t)); keep(t) }; Hub.toggleInList(name, t.uri) } } }
                 mp3 -> listOf(128, 192, 256, 320).forEach { r -> Line(Icons.Note, "$r kbps") { createMp3(t, r); close() } }
                 else -> {
-                    Line(Icons.Queue, "Pusti sledeće") { enqueue(t, true); close() }
-                    Line(Icons.Add, "Dodaj u red") { enqueue(t); close() }
+                    if (!Ui.player) Line(Icons.Checks, "Izaberi više") { Pick.begin(t.uri); close() }
+                    Line(Icons.Queue, "Pusti sledeće") { enqueue(listOf(t), true); close() }
+                    Line(Icons.Add, "Dodaj u red") { enqueue(listOf(t)); close() }
                     val loved = t.uri in Hub.hearts
                     if (saved) Line(if (loved) Icons.Heart else Icons.HeartEmpty, if (loved) "Ukloni iz omiljenog" else "Dodaj u omiljeno") { Hub.heart(t.uri); close() }
                     Line(Icons.Library, "Dodaj u plejlistu") { lists = true }
+                    if (saved && t != Hub.demo) Line(Icons.Edit, "Uredi podatke") { close(); Ui.edit = t }
                     if (!saved) Line(Icons.Add, "Dodaj u biblioteku") { Hub.add(listOf(t)); keep(t); Hub.say("Dodato u biblioteku"); close() }
                     if (t.online) { Line(Icons.Download, "Preuzmi") { close(); Ui.source = entry(t) }; Line(Icons.Share, "Podeli link") { shareLink(t.uri); close() } }
                     if (t.type == "Podcast") Line(Icons.Download, "Preuzmi") { askNotifications(); val i = Hub.info[t.uri]; Downloads.add(t.uri, t.title, i?.artist.orEmpty(), i?.image.orEmpty(), null); Hub.say("Dodato u preuzimanja", "Prikaži") { Ui.page = 2 }; close() }
                     if (t.uri.startsWith("content:")) Line(Icons.Share, "Podeli fajl") { shareFile(t); close() }
                     if (!t.uri.startsWith("https://")) Line(Icons.Note, "Sačuvaj kao MP3") { mp3 = true }
                     if (t.downloaded) Line(Icons.Delete, "Obriši fajl", tint = MaterialTheme.colorScheme.error) { delete = true }
-                    else if (saved && t != Hub.demo) Line(Icons.Delete, "Ukloni iz biblioteke") { Hub.remove(t); close() }
+                    else if (saved && t != Hub.demo) Line(Icons.Delete, "Ukloni iz biblioteke") { Hub.remove(listOf(t)); close() }
                 }
             }
         }
@@ -56,6 +58,7 @@ import java.io.File
 
 /** Play and download choices for an online item. The best choice is one tap away, the rest is folded. */
 @Composable fun Main.SourceSheet(given: Pipes.Entry, close: () -> Unit) {
+    var lists by remember { mutableStateOf(false) }
     var media by remember(given.url) { mutableStateOf<Pipes.Media?>(null) }
     var failed by remember(given.url) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -67,6 +70,7 @@ import java.io.File
     }
     val m = media
     val e = Pipes.Entry(given.title.ifBlank { m?.title ?: "" }, given.url, "Snimak", given.author.ifBlank { m?.author ?: "" }, given.image.ifBlank { m?.image ?: "" }, if (given.seconds > 0) given.seconds else m?.seconds ?: -1)
+    if (lists) { ListsSheet(listOf(Track(e.url, e.title, "Internet")), close); return }
     Sheet(close) {
         Row(Modifier.padding(20.dp, 0.dp, 20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Remote(e.image, e.title, Modifier.size(104.dp, 58.dp))
@@ -106,9 +110,12 @@ import java.io.File
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             val track = Track(e.url, e.title, "Internet")
+            if (!Ui.player && Ui.page == 1 && Finder.views.lastOrNull()?.items.orEmpty().any { it.url == e.url }) Line(Icons.Checks, "Izaberi više") { Pick.begin(e.url); close() }
             if (e.title.isNotBlank()) {
-                Line(Icons.Queue, "Dodaj u red") { this@SourceSheet.remember(e); enqueue(track); close() }
-                if (Hub.songs.none { it.uri == e.url }) Line(Icons.Library, "Dodaj u biblioteku") { this@SourceSheet.remember(e); Hub.add(listOf(track)); Hub.say("Dodato u biblioteku"); close() }
+                Line(Icons.Queue, "Dodaj u red") { this@SourceSheet.remember(e); enqueue(listOf(track)); close() }
+                Line(Icons.Library, "Dodaj u plejlistu") { this@SourceSheet.remember(e); lists = true }
+                Hub.songs.find { it.uri == e.url }?.let { t -> Line(Icons.Edit, "Uredi podatke") { close(); Ui.edit = t } }
+                if (Hub.songs.none { it.uri == e.url }) Line(Icons.Add, "Dodaj u biblioteku") { this@SourceSheet.remember(e); Hub.add(listOf(track)); Hub.say("Dodato u biblioteku"); close() }
                 Line(Icons.Bookmark, if (bookmarks().any { it.url == e.url }) "Ukloni obeleživač" else "Sačuvaj obeleživač") { bookmark(e); close() }
             }
             videoId(e.url)?.let { id -> Line(Icons.Movie, "Zvanični YouTube plejer") { controller?.pause(); Ui.official = id; close() } }
@@ -139,9 +146,12 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Group("Zvuk i reprodukcija")
         Line(Icons.Equalizer, "Ekvilajzer") { close(); Ui.studio = true }
         LevelLine()
+        Line(Icons.Lyrics, "Automatski tekst pesme", "Naziv i izvođač se šalju servisu LRCLIB", trailing = { Switch(Hub.words, null) }) { Hub.words = !Hub.words; flag("words", Hub.words) }
+        Line(Icons.Next, "Preskoči sponzorisane delove", "I delove bez muzike na YouTube-u, prema servisu SponsorBlock", trailing = { Switch(Skips.on, null) }) { Skips.on = !Skips.on; flag("skip", Skips.on) }
         Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; flag("wifi", Hub.wifi); Downloads.kick() }
         Group("Podaci")
         Line(Icons.Folder, "Rezervna kopija", "Čuva liste i veze do fajlova, ne i muziku") { createBackup(); close() }
+        Line(Icons.Queue, "Uvezi sa Spotify-ja", "Tvoje plejliste, bez naloga i reklama") { close(); Ui.spotify = true }
         Line(Icons.Retry, "Vrati iz kopije", "Postojeće stavke ostaju") { pickBackup(); close() }
         if (updatable) {
             Group("Ažuriranje")
@@ -151,7 +161,7 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
             else Line(Icons.Download, "Preuzmi i instaliraj", release.version) { openRelease(); close() }
         }
         Group("O aplikaciji")
-        Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0", Modifier.padding(20.dp, 6.dp))
+        Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0\nSponsorBlock • CC BY-NC-SA 4.0\nLRCLIB", Modifier.padding(20.dp, 6.dp))
         TextButton({ web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/") }, Modifier.padding(horizontal = 12.dp)) { Text("Jump3r") }
     }
 }

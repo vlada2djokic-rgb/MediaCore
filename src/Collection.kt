@@ -9,8 +9,8 @@ import org.json.*
 import java.io.File
 
 fun bookmarks(): List<Pipes.Entry> = runCatching { JSONArray(Hub.prefs.getString("bookmarks", "[]")).entries() }.getOrDefault(emptyList())
-private fun JSONArray.entries() = List(length()) { val x = getJSONArray(it); Pipes.Entry(x.getString(0), x.getString(1), x.getString(2), x.getString(3), x.getString(4)) }
-private fun List<Pipes.Entry>.json() = JSONArray().also { a -> forEach { a.put(JSONArray(listOf(it.title, it.url, it.kind, it.author, it.image))) } }.toString()
+fun JSONArray.entries() = List(length()) { val x = getJSONArray(it); Pipes.Entry(x.getString(0), x.getString(1), x.getString(2), x.getString(3), x.getString(4), x.optLong(5, -1)) }
+fun List<Pipes.Entry>.json() = JSONArray().also { a -> forEach { a.put(JSONArray(listOf(it.title, it.url, it.kind, it.author, it.image, it.seconds))) } }.toString()
 fun bookmark(e: Pipes.Entry) {
     val list = bookmarks()
     val add = list.none { it.url == e.url }
@@ -22,7 +22,8 @@ fun backup(target: Uri) {
     val root = JSONObject().put("format", 1)
         .put("tracks", JSONArray().also { a -> Hub.songs.drop(1).forEach { a.put(JSONArray(listOf(it.uri, it.title, it.type))) } })
         .put("favorites", JSONArray(Hub.hearts))
-    val prefs = JSONObject().put("active", Hub.activeList).put("bookmarks", bookmarks().json())
+        .put("tags", JSONArray().also { a -> Hub.songs.drop(1).forEach { t -> Hub.info[t.uri]?.takeIf { it.line.isNotEmpty() }?.let { a.put(JSONArray(listOf(t.uri, it.artist, it.album, it.genre, it.image.takeIf { i -> i.startsWith("https://") }.orEmpty()))) } } })
+    val prefs = JSONObject().put("active", Hub.activeList).put("bookmarks", bookmarks().json()).put("follows", Follows.json())
     Hub.lists.forEach { (name, uris) -> prefs.put("list:$name", JSONArray(uris).toString()) }
     root.put("prefs", prefs)
     Hub.scope.launch {
@@ -31,7 +32,7 @@ fun backup(target: Uri) {
     }
 }
 
-class Restored(val tracks: List<Track>, val skipped: Int, val lists: Map<String, List<String>>, val favorites: List<String>, val pins: List<Pipes.Entry>)
+class Restored(val tracks: List<Track>, val skipped: Int, val lists: Map<String, List<String>>, val favorites: List<String>, val pins: List<Pipes.Entry>, val tags: Map<String, Tags>, val follows: List<Follow>)
 
 /** Checks a backup before anything is changed. [reachable] tells whether a local address can be opened here. */
 fun readBackup(text: String, reachable: (String) -> Boolean): Restored {
@@ -42,7 +43,9 @@ fun readBackup(text: String, reachable: (String) -> Boolean): Restored {
     val tracks = all.filter { if (it.uri.startsWith("https://")) it.uri.length > 8 else reachable(it.uri) }
     val p = root.getJSONObject("prefs")
     val lists = p.keys().asSequence().filter { it.startsWith("list:") }.associate { it.removePrefix("list:") to JSONArray(p.getString(it)).strings() }
-    return Restored(tracks, all.size - tracks.size, lists, root.getJSONArray("favorites").strings(), JSONArray(p.optString("bookmarks", "[]")).entries().filter { it.url.startsWith("https://") })
+    return Restored(tracks, all.size - tracks.size, lists, root.getJSONArray("favorites").strings(), JSONArray(p.optString("bookmarks", "[]")).entries().filter { it.url.startsWith("https://") },
+        (root.optJSONArray("tags") ?: JSONArray()).let { x -> List(x.length()) { x.getJSONArray(it) } }.associate { it.getString(0) to Tags(it.getString(1), it.getString(2), it.getString(3), it.getString(4), scanned = true) },
+        Follows.parse(p.optString("follows", "[]")).filter { it.url.startsWith("https://") })
 }
 
 fun restore(source: Uri) {
@@ -69,6 +72,9 @@ fun restore(source: Uri) {
         Hub.ready {
             val fresh = Hub.add(data.tracks)
             val known = Hub.songs.mapTo(HashSet()) { it.uri }
+            // Only new items take the names from the copy. Later changes on this phone stay.
+            fresh.mapNotNull { t -> data.tags[t.uri]?.let { t.uri to it } }.toMap().let { if (it.isNotEmpty()) Hub.update(it) }
+            Follows.restore(data.follows)
             Hub.hearts = Hub.hearts + data.favorites.filter { it in known }
             Hub.lists = Hub.lists + data.lists.mapValues { (name, uris) -> (Hub.lists[name].orEmpty() + uris.filter { it in known }).distinct() }
             Hub.saveLists()

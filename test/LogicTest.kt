@@ -87,6 +87,62 @@ class LogicTest {
         assertNull("test build", newer(json("v2.0.0", "https://github.com/o/r/x-test.apk"), "1.0.0"))
         assertNull("foreign address", newer(json("v2.0.0", "https://example.org/x.apk"), "1.0.0")); assertNull(newer("x", "1.0.0"))
     }
+    @Test fun severalItems() {
+        val all = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "c", "d"), between(all, "b", "d")); assertEquals(listOf("a", "b"), between(all, "b", "a")); assertEquals(listOf("c"), between(all, "gone", "c"))
+        val removed = all.withIndex().filter { it.value != "b" }
+        assertEquals("undo restores the order", all, putBack(listOf("b"), removed))
+        assertEquals("added in the meantime", listOf("a", "b", "c", "d", "x"), putBack(listOf("b", "x"), removed))
+        assertEquals(listOf("https://a.rs/1", "https://b.rs/2"), links("https://a.rs/1\n https://b.rs/2, https://a.rs/1"))
+    }
+    private fun entry(url: String, title: String = url, author: String = "", seconds: Long = -1) = Pipes.Entry(title, url, "Snimak", author, "", seconds)
+    @Test fun newItemsOnly() {
+        val old = listOf("c", "b", "a").map { entry("https://y.rs/$it") }
+        val seen = marks(old).toSet()
+        assertEquals(listOf("https://y.rs/d"), news("Kanal", listOf(entry("https://y.rs/d")) + old, seen).map { it.url })
+        assertEquals("an old item after a deletion is not news", 0, news("Kanal", old.drop(1) + entry("https://y.rs/0"), seen).size)
+        assertEquals("a podcast can list the oldest first", 1, news("RSS", old + entry("https://y.rs/z"), seen).size)
+        val pods = listOf(entry("https://p.rs/1.mp3?t=1"), entry("https://p.rs/2.mp3?t=1"))
+        assertEquals(0, news("RSS", listOf(entry("https://p.rs/1.mp3?t=9"), entry("https://p.rs/2.mp3?t=9")), marks(pods).toSet()).size)
+        assertEquals("the address differs only after ?", 1, news("RSS", listOf(entry("https://p.rs/e?id=1"), entry("https://p.rs/e?id=2"), entry("https://p.rs/e?id=3")), marks(listOf(entry("https://p.rs/e?id=1"), entry("https://p.rs/e?id=2"))).toSet()).size)
+    }
+    @Test fun followedFeedChangesItsMarks() {
+        val one = listOf(entry("https://p.rs/e?id=1")); val two = listOf(entry("https://p.rs/e?id=2")) + one
+        assertEquals("old items never come back as new", 0, news("RSS", one, marks(two).toSet()).size)
+        assertTrue(news("RSS", two, marks(one).toSet()).none { it.url.endsWith("id=1") })
+    }
+    @Test fun lyricsForTheSameRecording() {
+        assertEquals("Yellow" to "Coldplay", songName("Coldplay - Yellow (Official Video)", "Coldplay"))
+        assertEquals("Song" to "Band", songName("Song [Lyrics] feat. X", "Band - Topic")); assertEquals("Čaša vina" to "Šaban", songName("Čaša vina.mp3", "Šaban"))
+        val found = org.json.JSONArray("""[{"duration":300,"syncedLyrics":"[00:01.00]live","plainLyrics":"live"},{"duration":267,"syncedLyrics":"[00:02.00]a","plainLyrics":"a"},{"duration":266,"syncedLyrics":null,"plainLyrics":"p"}]""")
+        assertEquals("[00:02.00]a", chooseWords(found, 266)); assertEquals("times of another recording are not used", "a", chooseWords(found, 275)); assertNull(chooseWords(found, 100))
+    }
+    @Test fun subtitles() {
+        val c = vtt("WEBVTT\nKind: captions\n\n00:00:01.500 --> 00:00:03.000 align:start\n<c>Tom</c> &amp; Jerry\n\n1\n01:02.000 --> 01:03.000\nb\nc\n\n00:09.000 --> 00:10.000\n \n")
+        assertEquals(listOf(1500L, 62000L), c.map { it.from }); assertEquals("Tom & Jerry", c[0].text); assertEquals("b\nc", c[1].text)
+    }
+    @Test fun sponsoredParts() {
+        fun s(a: Int, b: Int, d: Int = 0, v: Int = 0) = """{"segment":[$a,$b],"videoDuration":$d,"votes":$v,"actionType":"skip"}"""
+        val json = """[{"videoID":"other","segments":[${s(0, 99)}]},{"videoID":"me","segments":[${s(30, 40, 100)},${s(10, 20)},${s(20, 25)},${s(50, 60, 300)},${s(70, 80, 0, -2)}]}]"""
+        assertEquals(listOf(10_000L..25_000L, 30_000L..40_000L), parts(json, "me", 100_000)); assertEquals(0, parts(json, "none", 100_000).size)
+    }
+    @Test fun listsFromSpotify() {
+        val json = """{"playlists":[{"name":"Put","items":[{"track":{"trackName":"Yellow","artistName":"Coldplay"},"episode":null},{"track":null,"episode":{"episodeName":"E","showName":"S"}}]},{"name":"Drugi","items":[{"track":{"trackName":"One","artistName":"U2"}}]}]}"""
+        assertEquals(mapOf("Put" to listOf(Wanted("Yellow", "Coldplay")), "Drugi" to listOf(Wanted("One", "U2"))), readSongs("Playlist1.json", json))
+        assertEquals(listOf(Wanted("One", "U2")), readSongs("YourLibrary.json", """{"tracks":[{"artist":"U2","album":"A","track":"One"}],"albums":[]}""").values.single())
+        assertEquals(mapOf("moja lista" to listOf(Wanted("A, \"b\"", "X;Y", 201))), readSongs("moja_lista.csv", "\uFEFF\"Track URI\",\"Track Name\",\"Artist Name(s)\",\"Track Duration (ms)\"\r\n\"u\",\"A, \"\"b\"\"\",\"X;Y\",\"201500\"\r\n"))
+        assertEquals(listOf(Wanted("Pesma", "Neko")), readSongs("a.txt", "Neko - Pesma\nhttps://x.rs - y\n\n").values.single())
+        val zip = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(zip).use { z -> for ((n, t) in listOf("Spotify Account Data/Playlist1.json" to json, "Spotify Account Data/Payments.json" to """{"title":"no","artist":"no"}""")) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } }
+        assertEquals(setOf("Put", "Drugi"), readSongs("x.zip", zip.toByteArray().inputStream()).keys)
+    }
+    @Test fun sameSongOnly() {
+        val want = Wanted("Yellow - Remastered 2011", "Coldplay", 267)
+        val live = entry("1", "Yellow (Live)", "Coldplay", 268); val other = entry("2", "Yellow", "Someone", 267); val right = entry("3", "Yellow", "Coldplay", 266); val clip = entry("4", "Coldplay - Yellow (Official Video)", "ColdplayVEVO", 273)
+        assertEquals("3", best(want, listOf(live, other, right, clip))?.url); assertEquals("4", best(want, listOf(other, clip))?.url); assertNull(best(want, listOf(live, other)))
+        assertEquals("1", best(Wanted("Yellow (Live)", "Coldplay", 268), listOf(right, live))?.url)
+        assertEquals("track", spotify("https://open.spotify.com/intl-de/track/3AJ?si=1")); assertNull(spotify("https://example.org/track/3AJ"))
+    }
     /** Contacts GitHub: ./gradlew testDebugUnitTest -Plive */
     @Test fun releaseDownload() {
         org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("live"))

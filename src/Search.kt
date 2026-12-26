@@ -18,10 +18,10 @@ import org.json.JSONArray
 
 /** Search state. Kept outside the screen, so results stay when switching tabs or playing something. */
 object Finder {
-    private val services = listOf("YouTube", "SoundCloud", "Bandcamp")
+    private val services = listOf("YouTube", Pipes.SONGS, "SoundCloud", "Bandcamp")
     val sources = services + listOf("Radio", "Podcast", "PeerTube")
     /** @param key identifies the request, so more results do not move the list */
-    class View(val key: String, val title: String, val url: String, val kind: String = "", val items: List<Pipes.Entry> = emptyList(), val more: Pipes.More? = null, val list: LazyListState = LazyListState())
+    class View(val key: String, val title: String, val url: String, val kind: String = "", val items: List<Pipes.Entry> = emptyList(), val more: Pipes.More? = null, val list: LazyListState = LazyListState(), val image: String = "")
 
     var query by mutableStateOf("")
     var source by mutableStateOf("YouTube")
@@ -52,7 +52,7 @@ object Finder {
         load(emptyList(), View("$from:$q", q, "")) { if (from in services) Pipes.search(from, q).let { r -> if (from == "YouTube") r else Pipes.Found(r.name, r.items.sortedBy { it.kind != "Snimak" }, r.more) } else online(from, q) }
     }
     /** Opens a channel, playlist or podcast on top of the current results. */
-    fun open(e: Pipes.Entry) = load(views, View(e.url, e.title, e.url, e.kind)) { if (e.kind == "RSS") Pipes.Found("", feed(fetch(e.url), e.image, e.title), null) else Pipes.open(e) }
+    fun open(e: Pipes.Entry) = load(views, View(e.url, e.title, e.url, e.kind, image = e.image).also { Follows.opened(e.url) }) { if (e.kind == "RSS") Pipes.Found("", feed(fetch(e.url), e.image, e.title), null) else Pipes.open(e) }
 
     private suspend fun ask(find: () -> Pipes.Found): Pipes.Found? =
         try { withContext(Dispatchers.IO) { find() } } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("MediaCore", "Search failed", e); null } catch (e: LinkageError) { null }
@@ -60,14 +60,14 @@ object Finder {
     private fun load(under: List<View>, target: View, find: () -> Pipes.Found) {
         stop()
         again = { load(under, target, find) }
-        cache.get(target.key)?.let { views = under + View(it.key, it.title, it.url, it.kind, it.items, it.more); return }
+        cache.get(target.key)?.let { views = under + View(it.key, it.title, it.url, it.kind, it.items, it.more, image = it.image); return }
         busy = true
         views = under + target
         job = Hub.scope.launch {
             val found = ask(find)
             busy = false
             if (found == null) failed = true
-            else show(under, View(target.key, target.title.ifBlank { found.name }, target.url, target.kind, found.items, found.more))
+            else show(under, View(target.key, target.title.ifBlank { found.name }, target.url, target.kind, found.items, found.more, image = target.image))
         }
     }
     private fun show(under: List<View>, view: View) { views = under + view; if (view.items.isNotEmpty()) cache.put(view.key, view) }
@@ -90,7 +90,7 @@ object Finder {
                 val rest = found.more
                 if (fresh.isNotEmpty() || rest == null || it == 2) {
                     growing = false
-                    show(under, View(view.key, view.title, view.url, view.kind, view.items + fresh, if (fresh.isEmpty()) null else rest, view.list))
+                    show(under, View(view.key, view.title, view.url, view.kind, view.items + fresh, if (fresh.isEmpty()) null else rest, view.list, view.image))
                     return@launch
                 }
                 next = rest
@@ -100,11 +100,26 @@ object Finder {
 }
 
 private val playable = listOf("Snimak", "Radio", "Podcast")
-private fun Pipes.Entry.track() = Track(url, title, kind)
+private fun Pipes.Entry.track() = Track(url, title, if (kind == "Snimak") "Internet" else kind)
 
 @Composable fun Main.Search() {
     LaunchedEffect(Unit) { Finder.restore() }
     val view = Finder.views.lastOrNull()
+    var lists by remember { mutableStateOf<List<Track>?>(null) }
+    val open = view?.items.orEmpty().filter { it.kind in playable }
+    Pickable(open, { it.url }, 72.dp, { chosen ->
+        fun tracks() = chosen.onEach { if (it.kind == "Snimak") Hub.info[it.url] = (Hub.info[it.url] ?: Tags()).copy(artist = it.author, image = it.image, scanned = true) else remember(it) }.map { it.track() }
+        val files = chosen.filter { it.kind != "Radio" }
+        listOfNotNull(
+            Act(Icons.Play, "Pusti") { tracks().let { start(it.first(), it) }; Pick.clear() },
+            Act(Icons.Queue, "U red") { enqueue(tracks()); Pick.clear() },
+            if (files.isNotEmpty()) Act(Icons.Download, "Preuzmi") { download(files) } else null,
+            Act(Icons.Library, "Plejlista") { lists = tracks() },
+        )
+    }) { Results(view) }
+    lists?.let { ListsSheet(it) { lists = null; Pick.clear() } }
+}
+@Composable private fun Main.Results(view: Finder.View?) {
     val address = link(Finder.query)
     androidx.activity.compose.BackHandler(Finder.views.isNotEmpty()) { Finder.back() }
     Column(Modifier.fillMaxSize()) {
@@ -112,9 +127,9 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
         Chips { Finder.sources.forEach { s -> Chip(s, s == Finder.source) { Finder.source = s; if (address == null) Finder.search() } } }
         if (address != null && view?.url != address) LinkCard(address)
         when {
-            view == null -> Suggestions(address != null)
+            view == null -> Suggestions(address)
             else -> {
-                if (view.url.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if (view.items.any { it.kind == "Snimak" || it.kind == "Podcast" }) Tool(Icons.Download, "Preuzmi listu", tint = violet) { Ui.bulk = true }; if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
+                if (view.url.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if ((view.kind == "Kanal" || view.kind == "RSS") && view.items.isNotEmpty()) Follows.find(view.url).let { f -> Tool(if (f == null) Icons.BellEmpty else Icons.Bell, "Prati", tint = violet) { Ui.follow = view } }; if (view.items.any { it.kind == "Snimak" || it.kind == "Podcast" }) Tool(Icons.Download, "Preuzmi listu", tint = violet) { Ui.bulk = Batch(view.title, null) }; if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
                 when {
                     Finder.busy -> Waiting()
                     Finder.failed -> Empty(Icons.Retry, "Izvor trenutno ne odgovara", "Proveri internet pa pokušaj ponovo.", "Pokušaj ponovo") { Finder.retry() }
@@ -139,23 +154,27 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
 
 @Composable private fun Main.Result(e: Pipes.Entry, all: List<Pipes.Entry>) {
     val current = Now.id == e.url
-    Row(Modifier.fillMaxWidth().clickable {
+    val can = e.kind in playable
+    val click = {
         when (e.kind) {
             "Snimak" -> playOnline(e, false, all)
             "Radio", "Podcast" -> { remember(e); start(e.track(), all.filter { it.kind == e.kind && (e.kind == "Podcast" || it.url == e.url) }.map { it.track() }) }
             "PeerTube" -> web(e.url)
             else -> Finder.open(e)
         }
-    }.padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
+    }
+    Row(Modifier.fillMaxWidth().then(if (can) Modifier.pick(e.url, { all.filter { it.kind in playable }.map { it.url } }, click) else Modifier.clickable(enabled = !Pick.active, onClick = click)).padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp))) {
             Remote(e.image, e.title, Modifier.size(if (e.kind == "Snimak") 104.dp else 58.dp, 58.dp))
             Heard(e.url, Modifier.align(Alignment.BottomStart).width(if (e.kind == "Snimak") 104.dp else 58.dp))
             if (e.seconds > 0) Text(clock(e.seconds * 1000), Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xcc000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
+            if (can) PickMark(e.url)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (current) violet else MaterialTheme.colorScheme.onSurface)
             Text(listOf(if (e.kind == "Snimak") "" else text(if (e.kind == "RSS") "Podcast" else e.kind), e.author).filter { it.isNotBlank() }.joinToString(" • "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
         }
+        if (Pick.active) return@Row
         when (e.kind) {
             "Snimak" -> Tool(Icons.Download, "Preuzmi", tint = violet) { Ui.source = e }
             "Podcast" -> Tool(Icons.Download, "Preuzmi", tint = violet) { askNotifications(); Downloads.add(e.url, e.title, e.author, e.image, null); Hub.say("Dodato u preuzimanja", "Prikaži") { Ui.page = 2 } }
@@ -176,6 +195,7 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
     Row(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp)).padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(address, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted)
         when {
+            spotify(address) != null -> Button({ openSpotify(address) }) { Text(text("Pronađi")) }
             kind == "Lista" || kind == "Kanal" -> Button({ Finder.open(Pipes.Entry("", address, kind, "", "")) }) { Text(text(kind)) }
             known -> Button({ Ui.source = Pipes.Entry("", address, "Snimak", "", "") }) { Text(text("Opcije")) }
             feed -> Button({ Finder.open(Pipes.Entry("Podcast", address, "RSS", "", "")) }) { Text(text("Podcast")) }
@@ -183,15 +203,29 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
         }
     }
 }
-@Composable private fun Main.Suggestions(link: Boolean) {
+@Composable private fun Main.Suggestions(address: String?) {
+    val link = address != null
     val saved = remember(Ui.source, Finder.views) { bookmarks() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        if (Follows.all.isNotEmpty()) {
+            item { Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Title("Pratiš", Modifier.weight(1f))
+                if (Follows.busy) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp) else Tool(Icons.Retry, "Proveri novo", tint = violet) { Hub.scope.launch { val n = Follows.check()?.sumOf { it.second.size }; Hub.say(if (n == null) "Izvor trenutno ne odgovara. Pokušaj ponovo." else if (n == 0) "Nema ničeg novog" else text("Novo: ") + n) } }
+            } }
+            items(Follows.all, key = { "f" + it.url }) { f ->
+                Row(Modifier.fillMaxWidth().clickable { Finder.open(Pipes.Entry(f.title, f.url, f.kind, "", f.image)) }.padding(16.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Remote(f.image, f.title, Modifier.size(44.dp), corner = 22.dp)
+                    Text(f.title, Modifier.weight(1f).padding(horizontal = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (f.fresh.isNotEmpty()) Badge(containerColor = violet, contentColor = MaterialTheme.colorScheme.onPrimary) { Text("${f.fresh.size}") }
+                }
+            }
+        }
         if (Finder.recent.isNotEmpty()) {
             item { Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Title("Nedavne pretrage", Modifier.weight(1f)); TextButton({ Finder.forget() }) { Text(text("Obriši istoriju")) } } }
             items(Finder.recent) { q -> Line(Icons.History, q) { Finder.query = q; if (link(q) == null) Finder.search() } }
         }
         if (saved.isNotEmpty()) { item { Title("Obeleživači", Modifier.padding(16.dp, 12.dp)) }; items(saved, key = { it.url }) { Result(it, saved) } }
-        if (Finder.recent.isEmpty() && saved.isEmpty() && !link) item { Empty(Icons.Search, "Pronađi muziku i video", "Upiši pojam ili nalepi link sa YouTube-a, SoundCloud-a ili Bandcamp-a.") }
+        if (Finder.recent.isEmpty() && saved.isEmpty() && Follows.all.isEmpty() && !link) item { Empty(Icons.Search, "Pronađi muziku i video", "Upiši pojam ili nalepi link sa YouTube-a, SoundCloud-a ili Bandcamp-a.") }
     }
 }
 /** Placeholder rows keep the layout still while results load. */

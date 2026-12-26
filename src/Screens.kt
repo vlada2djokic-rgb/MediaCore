@@ -21,12 +21,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable fun Main.TrackRow(t: Track, queue: List<Track>, modifier: Modifier = Modifier) {
     val current = Now.id == t.uri
-    Row(modifier.fillMaxWidth().combinedClickable(onLongClick = { Ui.options = t }) { if (current && controller?.currentMediaItem != null) Ui.player = true else start(t, queue) }
+    Row(modifier.fillMaxWidth().pick(t.uri, { queue.map { it.uri } }) { if (current && controller?.currentMediaItem != null) Ui.player = true else start(t, queue) }
         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.clip(RoundedCornerShape(10.dp))) { Cover(t, Modifier.size(52.dp)); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(52.dp)) }
+        Box(Modifier.clip(RoundedCornerShape(10.dp))) { Cover(t, Modifier.size(52.dp)); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(52.dp)); PickMark(t.uri) }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) violet else MaterialTheme.colorScheme.onSurface, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             // The same item can be saved in several formats, so a download also shows which one it is.
@@ -34,7 +33,7 @@ import kotlinx.coroutines.withContext
             Text(listOfNotNull(format, Hub.info[t.uri]?.line?.takeIf { it.isNotBlank() } ?: text(if (t.online) "Internet" else t.type)).joinToString(" • "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (t.uri in Hub.hearts) Icon(Icons.Heart, text("Omiljeno"), Modifier.size(16.dp), tint = violet)
-        Tool(Icons.More, "Opcije", tint = muted) { Ui.options = t }
+        if (!Pick.active) Tool(Icons.More, "Opcije", tint = muted) { Ui.options = t }
     }
 }
 
@@ -52,7 +51,7 @@ import kotlinx.coroutines.withContext
     // Sorting thousands of tracks on every progress tick would drop frames.
     val recent by remember { derivedStateOf { smart("Istorija", Hub.songs, Hub.info, Hub.hearts).take(12) } }
     val picks = remember(songs.size, Hub.hearts) { smart("Za tebe", songs, Hub.info, Hub.hearts).take(20) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    PickTracks(picks) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Media", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -96,6 +95,7 @@ import kotlinx.coroutines.withContext
                 Line(Icons.Search, "Pretraži internet") { Ui.page = 1 }
             }
         }
+        item { News() }
         if (recent.isNotEmpty()) {
             item { Header("Nedavno slušano", "Vidi sve") { Ui.category = "Istorija"; Ui.page = 3 } }
             item {
@@ -112,7 +112,7 @@ import kotlinx.coroutines.withContext
         }
         item { Header("Za tebe", if (picks.isNotEmpty()) "Pusti sve" else null) { start(picks.first(), picks) } }
         items(picks, key = { it.uri }) { TrackRow(it, picks) }
-    }
+    } }
 }
 
 // ---- Library ----
@@ -147,13 +147,14 @@ import kotlinx.coroutines.withContext
         }
     }
     val shown = list
-    Column(Modifier.fillMaxSize()) {
+    PickTracks(shown.orEmpty(), if (category == "Plejliste") Hub.activeList else "") { Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text("Biblioteka"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Box {
                 Tool(Icons.Queue, "Poređaj") { menu = true }
                 DropdownMenu(menu, { menu = false }) { listOf("Redosled dodavanja", "Naziv", "Izvođač").forEach { o -> DropdownMenuItem({ Text(text(o)) }, { order = o; menu = false }, trailingIcon = { if (o == order) Icon(Icons.Check, null) }) } }
             }
+            if (!shown.isNullOrEmpty()) Tool(Icons.Checks, "Izaberi više") { Pick.begin() }
             Tool(Icons.Folder, "Skeniraj folder") { pickFolder() }
             Tool(Icons.Add, "Uvezi fajlove") { pickFiles() }
         }
@@ -164,7 +165,7 @@ import kotlinx.coroutines.withContext
                 if (category == "Plejliste") item {
                     Column {
                         Chips { Hub.lists.keys.forEach { n -> Chip(n, n == Hub.activeList) { Hub.chooseList(n) } }; Chip("Nova plejlista", icon = Icons.Add) { naming = true } }
-                        Chips { AssistChip({ pickList() }, { Text(text("Uvezi M3U")) }); AssistChip({ createList() }, { Text(text("Izvezi M3U")) }, enabled = Hub.mix.isNotEmpty()); AssistChip({ Hub.deleteList(Hub.activeList) }, { Text(text("Obriši plejlistu")) }) }
+                        Chips { AssistChip({ pickList() }, { Text(text("Uvezi M3U")) }); AssistChip({ Ui.spotify = true }, { Text(text("Uvezi sa Spotify-ja")) }); AssistChip({ createList() }, { Text(text("Izvezi M3U")) }, enabled = Hub.mix.isNotEmpty()); AssistChip({ Hub.deleteList(Hub.activeList) }, { Text(text("Obriši plejlistu")) }) }
                     }
                 }
                 if (category == "Statistika") item {
@@ -187,7 +188,7 @@ import kotlinx.coroutines.withContext
                 if (category == "Sve" && query.isBlank() && songs.size == 1) item { Empty(Icons.Folder, "Biblioteka je prazna", "Uvezi fajlove ili skeniraj folder sa muzikom.", "Skeniraj folder") { pickFolder() } }
             }
         }
-    }
+    } }
     if (naming) NameDialog("Nova plejlista", "Napravi", { naming = false }) { Hub.chooseList(it) }
 }
 
@@ -215,10 +216,11 @@ import kotlinx.coroutines.withContext
     var cancel by remember { mutableStateOf(false) }
     val active = Downloads.jobs.filter { it.stage != Stage.DONE }
     val done = Hub.songs.filter { it.downloaded }.asReversed()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    PickTracks(done) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(text("Preuzimanja"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (done.isNotEmpty()) Tool(Icons.Checks, "Izaberi više") { Pick.begin() }
                 Tool(Icons.Add, "Dodaj link") { link = true }
             }
             Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; Hub.prefs.edit().putBoolean("wifi", Hub.wifi).apply(); Downloads.kick() }
@@ -237,7 +239,7 @@ import kotlinx.coroutines.withContext
         items(done, key = { it.uri }) { TrackRow(it, done.filter { x -> x.video == it.video }, Modifier.animateItem()) }
         if (done.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 29) item { Hint("Fajlovi su u folderima Music/MediaCore i Movies/MediaCore.", Modifier.padding(16.dp, 12.dp)) }
         if (active.isEmpty() && done.isEmpty()) item { Empty(Icons.Download, "Nema preuzimanja", "Pronađi snimak u pretrazi i dodirni strelicu za preuzimanje.", "Pretraži internet") { Ui.page = 1 } }
-    }
+    } }
     if (link) LinkDialog { link = false }
     if (cancel) AlertDialog({ cancel = false }, { TextButton({ Downloads.cancelAll(); cancel = false }) { Text(text("Otkaži sve"), color = MaterialTheme.colorScheme.error) } },
         title = { Text(text("Otkaži sve")) }, text = { Text(text("Nedovršena preuzimanja će biti uklonjena. Gotovi fajlovi ostaju.")) }, dismissButton = { TextButton({ cancel = false }) { Text(text("Nazad")) } })
@@ -262,18 +264,21 @@ import kotlinx.coroutines.withContext
     var video by remember { mutableStateOf(false) }
     val address = link(url)
     val page = address != null && Pipes.supported(address)
+    val many = remember(url) { links(url).filter { Pipes.supported(it) && Pipes.kind(it) == "Snimak" } }
     AlertDialog(close, {
         TextButton({
-            if (page) Pipes.kind(address!!).let { kind ->
+            if (many.size > 1) openLinks(many)
+            else if (page) Pipes.kind(address!!).let { kind ->
                 if (kind == "Snimak") Ui.source = Pipes.Entry(name.trim(), address, kind, "", "")
                 else { Finder.query = address; Finder.open(Pipes.Entry(name.trim(), address, kind, "", "")); Ui.page = 1 }
             }
             else { askNotifications(); Downloads.add(address!!, name.ifBlank { Uri.parse(address).lastPathSegment?.substringBeforeLast('.') ?: "Snimak" }, Uri.parse(address).host.orEmpty(), "", null, video = video || Regex("\\.(mp4|webm|mkv)$").containsMatchIn(Uri.parse(address).path.orEmpty().lowercase())) }
             close()
-        }, enabled = address != null) { Text(text(if (page) "Izaberi format" else "Preuzmi")) }
+        }, enabled = address != null) { Text(text(if (page) "Izaberi format" else "Preuzmi") + if (many.size > 1) " (${many.size})" else "") }
     }, title = { Text(text("Dodaj link")) }, dismissButton = { TextButton(close) { Text(text("Otkaži")) } }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(url, { url = it }, label = { Text("https://…") }, singleLine = true)
+            OutlinedTextField(url, { url = it }, label = { Text("https://…") }, maxLines = 5)
+            if (page) Hint("Može i više linkova, svaki u novom redu.")
             if (!page) {
                 OutlinedTextField(name, { name = it }, label = { Text(text("Naziv")) }, singleLine = true)
                 Row { Chip("Zvuk", !video) { video = false }; Spacer(Modifier.width(8.dp)); Chip("Video", video) { video = true } }

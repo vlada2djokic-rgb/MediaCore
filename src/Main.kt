@@ -38,7 +38,12 @@ object Ui {
     var options by mutableStateOf<Track?>(null)
     var source by mutableStateOf<Pipes.Entry?>(null)
     /** The sheet that saves a whole playlist, channel or podcast. */
-    var bulk by mutableStateOf(false)
+    var bulk by mutableStateOf<Batch?>(null)
+    var follow by mutableStateOf<Finder.View?>(null)
+    var edit by mutableStateOf<Track?>(null)
+    /** The import of lists from Spotify. */
+    var spotify by mutableStateOf(false)
+    var coverFor: Track? = null
     var lyricsFor: Track? = null
     var exporting: Pair<Track, Int>? = null
 }
@@ -89,6 +94,8 @@ class Main : ComponentActivity() {
             if (words.isNullOrBlank()) Hub.say("Tekst nije učitan") else { Hub.write { put(Catalog.Lyric(t.uri, words)) }; lyricsVersion++ }
         }
     }
+    private val openCover = registerForActivityResult(ActivityResultContracts.GetContent()) { u -> val t = Ui.coverFor; if (u != null && t != null) setCover(t, u) }
+    private val openSongs = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(Importer::read) }
     var lyricsVersion by mutableIntStateOf(0)
     private val notify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -99,6 +106,14 @@ class Main : ComponentActivity() {
     fun createList() = saveList.launch("${Hub.activeList}.m3u")
     fun pickList() = openList.launch(arrayOf("*/*"))
     fun createMp3(t: Track, rate: Int) { Ui.exporting = t to rate; saveMp3.launch(t.title.substringBeforeLast('.') + ".mp3") }
+    fun pickCover(t: Track) { Ui.coverFor = t; openCover.launch("image/*") }
+    fun pickSongs() = openSongs.launch(arrayOf("*/*"))
+    /** Shows a changed title or artist in the player and in its notification too. */
+    fun renamed(uri: String) {
+        val c = controller ?: return
+        val t = Hub.songs.find { it.uri == uri } ?: return
+        for (i in 0 until c.mediaItemCount) if (c.getMediaItemAt(i).mediaId == uri) c.replaceMediaItem(i, t.item())
+    }
     fun pickLyrics(t: Track) { Ui.lyricsFor = t; openLyrics.launch(arrayOf("text/*", "application/octet-stream", "application/x-subrip")) }
 
     override fun onCreate(state: Bundle?) {
@@ -111,22 +126,28 @@ class Main : ComponentActivity() {
             if (!isDestroyed) runCatching { future.get() }.onSuccess { c -> controller = c; watch(c); speak() }.onFailure { Hub.say("Plejer nije dostupan") }
         }, mainExecutor)
         checkUpdates(false)
-        Hub.ready { scanTags(); Downloads.kick() }
+        Hub.ready { scanTags(); Downloads.kick(); Follows.refresh() }
         setContent { Theme { App() } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); open(intent) }
 
     private fun open(intent: Intent) {
+        // A sheet that was left open would cover what the user asked for.
+        if (intent.action != Intent.ACTION_MAIN) { Ui.settings = false; Ui.spotify = false; Ui.follow = null; Ui.edit = null; Ui.bulk = null }
         when (intent.action) {
             DownloadService.OPEN -> { Ui.page = 2; Ui.player = false }
             PLAYER -> Ui.player = true
+            FollowJob.NEWS -> { Ui.page = 0; Ui.player = false }
             android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> { spoken = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty(); speak() }
             Intent.ACTION_SEND -> {
-                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(2000).orEmpty()
+                val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(8000).orEmpty()
                 Ui.page = 1; Ui.player = false; Ui.official = ""
                 // A shared link goes straight to the format choice. Other text becomes a search.
                 val link = link(shared)
-                if (link != null && Pipes.supported(link)) {
+                val many = links(shared).filter { Pipes.supported(it) && Pipes.kind(it) == "Snimak" }
+                if (many.size > 1) openLinks(many)
+                else if (link != null && spotify(link) != null) openSpotify(link)
+                else if (link != null && Pipes.supported(link)) {
                     val kind = Pipes.kind(link)
                     Finder.query = link
                     if (kind == "Snimak") Ui.source = Pipes.Entry("", link, kind, "", "") else Finder.open(Pipes.Entry("", link, kind, "", ""))
@@ -203,11 +224,16 @@ class Main : ComponentActivity() {
         }
     }
     /** Queues without saving to the library. */
-    fun enqueue(t: Track, next: Boolean = false) {
+    fun enqueue(tracks: List<Track>, next: Boolean = false) {
         val c = controller ?: return Hub.say("Plejer se pokreće")
-        if (c.mediaItemCount == 0) { start(t); return }
-        if (next) c.addMediaItem(c.currentMediaItemIndex + 1, t.item()) else c.addMediaItem(t.item())
+        if (c.mediaItemCount == 0) { start(tracks.first(), tracks); return }
+        // Items cross a process boundary, so they go in small parts.
+        tracks.take(300).map { it.item() }.chunked(100).forEachIndexed { i, part -> if (next) c.addMediaItems(c.currentMediaItemIndex + 1 + i * 100, part) else c.addMediaItems(part) }
         Hub.say("Dodato u red")
+    }
+    /** Opens the format choice for one item or for many. */
+    fun download(items: List<Pipes.Entry>) {
+        if (items.size == 1 && items[0].kind == "Snimak") Ui.source = items[0] else Ui.bulk = Batch("", items)
     }
     fun remember(e: Pipes.Entry) = Hub.run { if (e.image.isNotEmpty() || e.author.isNotEmpty()) update(e.url) { it.copy(artist = e.author, image = e.image, scanned = true) } }
     fun playOnline(e: Pipes.Entry, video: Boolean, queue: List<Pipes.Entry> = listOf(e)) {
@@ -234,6 +260,13 @@ class Main : ComponentActivity() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { Hub.say("Nema odgovarajuće aplikacije") }
     }
     fun shareLink(url: String) { runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) } }
+    fun shareFiles(tracks: List<Track>) {
+        val uris = ArrayList(tracks.map { Uri.parse(it.uri) }.filter { it.scheme == "content" }.take(100))
+        val type = if (tracks.all { it.video }) "video/*" else if (tracks.none { it.video }) "audio/*" else "*/*"
+        // The clip carries the read permission for every file, also on older versions of Android.
+        val clip = ClipData.newRawUri("", uris.firstOrNull() ?: return).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = clip }, null)) }.onFailure { Hub.say("Ovi fajlovi ne mogu da se podele") }
+    }
     fun shareFile(t: Track) {
         val uri = Uri.parse(t.uri)
         if (uri.scheme != "content") { Hub.say("Ovaj fajl ne može da se podeli"); return }
@@ -257,18 +290,21 @@ class Main : ComponentActivity() {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         // The keyboard must not stay over the player, a sheet or another tab.
-        LaunchedEffect(Ui.player, Ui.page, Ui.source, Ui.options, Ui.bulk, Now.id) { keyboard?.hide(); focus.clearFocus(true) }
+        LaunchedEffect(Ui.player, Ui.page, Ui.source, Ui.options, Ui.bulk, Pick.active, Now.id) { keyboard?.hide(); focus.clearFocus(true) }
         val video = Ui.player && Now.track.video
         LaunchedEffect(video, Now.playing, Now.ratio) { autoShrink(video && Now.playing) }
         if (pip) { Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) { Screen() }; return }
 
         val labels = listOf("Početna" to Icons.Home, "Pretraga" to Icons.Search, "Preuzimanja" to Icons.Download, "Biblioteka" to Icons.Library)
         BackHandler(Ui.page != 0) { Ui.page = 0 }
+        // Another screen shows other items.
+        LaunchedEffect(Ui.page, Ui.category, Hub.activeList, Finder.views.lastOrNull()?.key) { Pick.clear() }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(bar) },
             bottomBar = {
-                Column {
+                // The actions for the ticked items take this place.
+                if (!Pick.active) Column {
                     if (Hub.loaded) MiniPlayer()
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                         labels.forEachIndexed { i, (name, icon) ->
@@ -301,7 +337,10 @@ class Main : ComponentActivity() {
         if (Ui.official.isNotEmpty()) { BackHandler { Ui.official = "" }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Official(Ui.official) } }
         Ui.options?.let { TrackSheet(it) { Ui.options = null } }
         Ui.source?.let { SourceSheet(it) { Ui.source = null } }
-        if (Ui.bulk) BulkSheet { Ui.bulk = false }
+        Ui.bulk?.let { BulkSheet(it) { Ui.bulk = null } }
+        Ui.follow?.let { FollowSheet(it) { Ui.follow = null } }
+        Ui.edit?.let { EditSheet(it) { Ui.edit = null } }
+        if (Ui.spotify) ImportSheet { Ui.spotify = false }
         if (Ui.settings) SettingsSheet { Ui.settings = false }
         if (Ui.studio) StudioSheet { Ui.studio = false }
     }
@@ -314,4 +353,5 @@ private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     return out.toByteArray()
 }
 /** First https address in shared or typed text. */
-fun link(s: String): String? = Regex("https://\\S+").find(s)?.value?.trimEnd('.', ',', ')', '"')
+fun link(s: String): String? = links(s).firstOrNull()
+fun links(s: String): List<String> = Regex("https://\\S+").findAll(s).map { it.value.trimEnd('.', ',', ')', '"') }.distinct().toList()

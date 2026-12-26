@@ -32,7 +32,10 @@ import kotlinx.coroutines.*
         detectTapGestures(onTap = { tap() }, onDoubleTap = { c.seekTo((c.currentPosition + if (it.x > size.width / 2) 10_000L else -10_000L).coerceAtLeast(0)) })
     }, Alignment.Center) {
         AndroidView({ surface }, Modifier.aspectRatio(Now.ratio.coerceIn(.3f, 4f), Now.ratio < 1f))
-        if (Now.captions.isNotBlank()) Text(Now.captions, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).background(Color(0x99000000)).padding(6.dp, 2.dp), color = Color.White)
+        // The position is asked for more often than the page needs it, so subtitles are not late.
+        val line by produceState("", Subs.lines, Now.playing) { while (true) { value = Subs.at(if (c.isConnected) c.currentPosition else 0); if (Subs.lines.isEmpty()) break; delay(if (Now.playing) 120 else 500) } }
+        val words = line.ifBlank { Now.captions }
+        if (words.isNotBlank()) Text(words, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).background(Color(0x99000000)).padding(6.dp, 2.dp), color = Color.White)
     }
     DisposableEffect(c, surface) { c.setVideoSurfaceView(surface); onDispose { c.clearVideoSurfaceView(surface) } }
 }
@@ -40,6 +43,7 @@ import kotlinx.coroutines.*
 @Composable fun Main.PlayerPage() {
     val t = Now.track
     val video = t.video
+    LaunchedEffect(t.uri, video) { Subs.load(t) }
     var sheet by remember { mutableStateOf("") }
     val view = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(video && Now.playing) { view.keepScreenOn = video && Now.playing; onDispose { view.keepScreenOn = false } }
@@ -106,7 +110,7 @@ import kotlinx.coroutines.*
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Extra(Icons.Queue, "Red") { sheet = "queue" }
-                    if (!video) Extra(Icons.Lyrics, "Tekst") { sheet = "lyrics" }
+                    if (video) Extra(Icons.Lyrics, "Titl", Subs.lines.isNotEmpty()) { sheet = "subs" } else Extra(Icons.Lyrics, "Tekst") { sheet = "lyrics" }
                     Extra(Icons.Timer, "Tajmer", SleepTimer.until > 0 || SleepTimer.atEnd) { sheet = "timer" }
                     Extra(Icons.Speed, if (Now.speed == 1f) "Brzina" else "${Now.speed}×", Now.speed != 1f) { sheet = "speed" }
                     Extra(Icons.Equalizer, "Zvuk") { Ui.studio = true }
@@ -123,11 +127,11 @@ import kotlinx.coroutines.*
             Spacer(Modifier.height(20.dp))
         }
     }
-    when (sheet) { "queue" -> QueueSheet { sheet = "" }; "lyrics" -> LyricsSheet(t) { sheet = "" }; "timer" -> TimerSheet { sheet = "" }; "speed" -> SpeedSheet { sheet = "" } }
+    when (sheet) { "queue" -> QueueSheet { sheet = "" }; "lyrics" -> LyricsSheet(t) { sheet = "" }; "subs" -> SubsSheet(t) { sheet = "" }; "timer" -> TimerSheet { sheet = "" }; "speed" -> SpeedSheet { sheet = "" } }
 }
 /** Stores tags of an online track, so its artist and cover stay after a restart. */
 fun keep(t: Track) { Hub.info[t.uri]?.let { tags -> Hub.update(t.uri) { tags } } }
-fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, "Snimak", it?.artist.orEmpty(), it?.image.orEmpty()) }
+fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.type == "Podcast") "Podcast" else "Snimak", it?.artist.orEmpty(), it?.image.orEmpty()) }
 
 @Composable private fun Extra(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, on: Boolean = false, action: () -> Unit) {
     Column(Modifier.widthIn(min = 56.dp).clickable(onClick = action).padding(4.dp, 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -185,19 +189,38 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, "Snimak"
 @Composable private fun Main.LyricsSheet(t: Track, close: () -> Unit) {
     val words by produceState<String?>(null, t.uri, lyricsVersion) { value = withContext(Hub.disk) { runCatching { Catalog.get(Hub.app).entries().lyrics(t.uri) }.getOrNull() } ?: "" }
     val lines = remember(words) { lrc(words.orEmpty()) }
+    var asking by remember(t.uri) { mutableStateOf(false) }
+    var missing by remember(t.uri) { mutableStateOf(false) }
+    fun look() {
+        if (asking) return
+        asking = true; missing = false
+        val seconds = if (Now.id == t.uri) Now.duration / 1000 else 0
+        Hub.scope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { findWords(t.title, Hub.info[t.uri]?.artist.orEmpty(), seconds) }.getOrNull() }
+            if (found != null) { Hub.write { put(Catalog.Lyric(t.uri, found)) }; lyricsVersion++ } else missing = true
+            asking = false
+        }
+    }
+    LaunchedEffect(words) { if (words == "" && Hub.words && t.type != "Radio" && t.type != "Podcast") look() }
     val timed = lines.any { it.first >= 0 }
     val now = if (timed) lines.indexOfLast { it.first in 0..Now.position + 200 } else -1
     val list = rememberLazyListState()
     LaunchedEffect(now) { if (now >= 0) list.animateScrollToItem((now - 3).coerceAtLeast(0)) }
     Sheet(close, t.title) {
-        if (words == "") Hint("Još nema teksta. Uvezi TXT ili LRC fajl.", Modifier.padding(20.dp, 8.dp))
+        if (asking) Row(Modifier.padding(20.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Hint("Tražim tekst…") }
+        else if (words != null && lines.isEmpty()) Hint(if (missing) "Tekst nije pronađen. Možeš da uvezeš TXT ili LRC fajl." else "Još nema teksta. Uvezi TXT ili LRC fajl.", Modifier.padding(20.dp, 8.dp))
         LazyColumn(Modifier.heightIn(max = 480.dp).padding(horizontal = 20.dp), list) {
             itemsIndexed(lines) { i, (at, s) ->
                 Text(s, Modifier.fillMaxWidth().then(if (at >= 0) Modifier.clickable { controller?.seekTo(at) } else Modifier).padding(vertical = 5.dp),
                     color = if (!timed || i == now) MaterialTheme.colorScheme.onSurface else muted, fontWeight = if (i == now) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyLarge)
             }
         }
-        TextButton({ pickLyrics(t) }, Modifier.padding(horizontal = 12.dp)) { Text(text("Uvezi tekst")) }
+        Row(Modifier.padding(horizontal = 12.dp)) {
+            if (words != null && lines.isEmpty() && !asking) TextButton({ look() }) { Text(text("Potraži")) }
+            TextButton({ pickLyrics(t) }) { Text(text("Uvezi tekst")) }
+            // One space means that the user does not want lyrics for this song, so they are not looked up again.
+            if (lines.isNotEmpty()) TextButton({ Hub.write { put(Catalog.Lyric(t.uri, " ")) }; lyricsVersion++ }) { Text(text("Obriši tekst pesme")) }
+        }
     }
 }
 /** Splits LRC into lines with times. Lines without a time get -1. */

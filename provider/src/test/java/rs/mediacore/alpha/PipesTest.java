@@ -58,6 +58,23 @@ public class PipesTest{
    assertTrue(urls.size()>before);
   }
  }
+ /** Contacts real services: ./gradlew :provider:test -Plive */
+ @Test public void liveSubtitlesAndSongs()throws Exception{
+  org.junit.Assume.assumeTrue(Boolean.getBoolean("live"));
+  var songs=Pipes.search(Pipes.SONGS,"Coldplay Yellow").items;
+  for(var e:songs.subList(0,Math.min(3,songs.size())))System.out.println("LIVE song "+e.title+" | "+e.author+" | "+e.seconds+" "+e.url);
+  assertFalse(songs.isEmpty());
+  int read=0;
+  for(String id:new String[]{"dQw4w9WgXcQ","UF8uR6Z6KLc","arj7oStGLkU"}){
+   var m=Pipes.media("https://www.youtube.com/watch?v="+id);
+   System.out.println("LIVE subs "+m.title+" "+m.subs.size());
+   if(m.subs.isEmpty())continue;
+   String s=Pipes.read(m.subs.get(0).url);
+   System.out.println("LIVE   "+m.subs.get(0).code+" "+m.subs.get(0).name+" auto="+m.subs.get(0).auto+" "+s.length()+" "+s.substring(0,Math.min(160,s.length())).replace("\n","/"));
+   if(s.startsWith("WEBVTT"))read++;
+  }
+  assertTrue(read>0);
+ }
  static VideoStream video(int itag,String res,String codec,MediaFormat f)throws Exception{
   var i=org.schabi.newpipe.extractor.services.youtube.ItagItem.getItag(itag);i.setCodec(codec);
   return new VideoStream.Builder().setId(""+itag).setContent("https://example.org/"+itag,true).setIsVideoOnly(true).setMediaFormat(f).setResolution(res).setItagItem(i).build();

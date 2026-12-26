@@ -71,6 +71,8 @@ object Hub {
     var dark by mutableStateOf(false)
     var wifi by mutableStateOf(false)
     var level by mutableStateOf(true)
+    /** Look up lyrics when the lyrics page opens. */
+    var words by mutableStateOf(true)
     /** Progress of a long task such as a folder scan or an MP3 export, or empty. */
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
@@ -91,6 +93,10 @@ object Hub {
         elapsed = prefs.getLong("elapsed", 0)
         level = prefs.getBoolean("level", true)
         Leveler.on = level
+        words = prefs.getBoolean("words", true)
+        Skips.on = prefs.getBoolean("skip", false)
+        Subs.language = prefs.getString("subs", "")!!
+        Follows.load()
         // Checked again, because the stored one may be installed by now.
         release = prefs.getString("found", null)?.let { newer(it, version()) }
         hearts = prefs.getStringSet("hearts", emptySet())!!.toSet()
@@ -138,46 +144,59 @@ object Hub {
         return fresh
     }
 
-    fun remove(track: Track) {
-        val at = songs.indexOf(track)
-        if (at < 1) return
-        val loved = track.uri in hearts
-        val inside = lists.mapValues { (_, uris) -> uris.indexOf(track.uri) }.filterValues { it >= 0 }
-        songs.removeAt(at)
-        if (loved) hearts = hearts - track.uri
-        lists = lists.mapValues { (_, uris) -> uris - track.uri }
+    fun remove(tracks: List<Track>) {
+        val gone = tracks.filter { it.uri != demo.uri }.mapTo(HashSet()) { it.uri }
+        // Places from before the removal, so an undo restores the exact order.
+        val places = songs.withIndex().filter { it.value.uri in gone }
+        if (places.isEmpty()) return
+        val loved = hearts.filter { it in gone }
+        val inside = lists.mapValues { (_, uris) -> uris.withIndex().filter { it.value in gone } }
+        songs.removeAll { it.uri in gone }
+        hearts = hearts - gone
+        lists = lists.mapValues { (_, uris) -> uris.filter { it !in gone } }
         saveTracks(); saveLists()
-        say("Uklonjeno iz biblioteke", "Vrati") {
-            if (songs.none { it.uri == track.uri }) songs.add(at.coerceAtMost(songs.size), track)
-            if (loved) hearts = hearts + track.uri
-            lists = lists.mapValues { (name, uris) ->
-                val i = inside[name]
-                if (i == null || track.uri in uris) uris else uris.toMutableList().apply { add(i.coerceAtMost(size), track.uri) }
-            }
+        say(text("Uklonjeno iz biblioteke") + if (places.size > 1) ": ${places.size}" else "", "Vrati") {
+            val known = songs.mapTo(HashSet()) { it.uri }
+            places.forEach { (at, t) -> if (known.add(t.uri)) songs.add(at.coerceAtMost(songs.size), t) }
+            hearts = hearts + loved
+            lists = lists.mapValues { (name, uris) -> putBack(uris, inside[name].orEmpty()) }
             saveTracks(); saveLists()
         }
     }
 
-    /** Deletes the file of a download together with its library entry. */
-    fun deleteFile(track: Track) {
+    /** Deletes the files of downloads together with their library entries. */
+    fun deleteFiles(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
         scope.launch {
             val gone = withContext(Dispatchers.IO) {
-                runCatching {
-                    val uri = Uri.parse(track.uri)
-                    if (uri.scheme == "file") File(uri.path!!).let { !it.exists() || it.delete() }
-                    else app.contentResolver.delete(uri, null, null) >= 0
-                }.getOrDefault(false)
+                tracks.filter { track ->
+                    runCatching {
+                        val uri = Uri.parse(track.uri)
+                        if (uri.scheme == "file") File(uri.path!!).let { !it.exists() || it.delete() }
+                        else app.contentResolver.delete(uri, null, null) >= 0
+                    }.getOrDefault(false)
+                }.mapTo(HashSet()) { it.uri }
             }
-            if (!gone) { say("Fajl nije obrisan. Proveri dozvole u podešavanjima telefona."); return@launch }
-            songs.removeAll { it.uri == track.uri }
-            hearts = hearts - track.uri
-            lists = lists.mapValues { (_, uris) -> uris - track.uri }
-            info.remove(track.uri)?.image?.takeIf { it.startsWith("file:") }?.let { File(Uri.parse(it).path!!).delete() }
-            write { forget(track.uri); forgetLyrics(track.uri) }
-            Downloads.forget(track.uri)
+            songs.removeAll { it.uri in gone }
+            hearts = hearts - gone
+            lists = lists.mapValues { (_, uris) -> uris.filter { it !in gone } }
+            gone.forEach { uri -> info.remove(uri)?.image?.takeIf { it.startsWith("file:") }?.let { File(Uri.parse(it).path!!).delete() } }
+            write { gone.forEach { forget(it); forgetLyrics(it); forgetLyrics(Subs.key(it)) } }
+            Downloads.forget(gone)
             saveTracks(); saveLists()
-            say("Fajl je obrisan")
+            say(when {
+                gone.size < tracks.size -> text("Fajl nije obrisan. Proveri dozvole u podešavanjima telefona.") + if (tracks.size > 1) " (${tracks.size - gone.size})" else ""
+                tracks.size > 1 -> text("Obrisano fajlova: ") + gone.size
+                else -> "Fajl je obrisan"
+            })
         }
+    }
+
+    fun rename(uri: String, title: String) {
+        val at = songs.indexOfFirst { it.uri == uri }
+        if (at < 1 || songs[at].title == title) return
+        songs[at] = songs[at].copy(title = title)
+        saveTracks()
     }
 
     private fun saveTracks() {
@@ -218,6 +237,17 @@ object Hub {
         hearts = if (uri in hearts) hearts - uri else hearts + uri
         saveLists()
     }
+    fun heart(uris: List<String>, on: Boolean) {
+        hearts = if (on) hearts + uris else hearts - uris.toSet()
+        saveLists()
+    }
+    fun join(name: String, uris: List<String>) { lists = lists + (name to (lists[name].orEmpty() + uris).distinct()); saveLists() }
+    fun leave(name: String, uris: List<String>) {
+        val before = lists[name].orEmpty()
+        lists = lists + (name to before - uris.toSet())
+        saveLists()
+        say("Uklonjeno iz plejliste", "Vrati") { if (name in lists) { lists = lists + (name to (before + lists[name].orEmpty()).distinct()); saveLists() } }
+    }
     fun toggleInList(name: String, uri: String) {
         val now = lists[name].orEmpty()
         lists = lists + (name to if (uri in now) now - uri else now + uri)
@@ -251,6 +281,13 @@ object Hub {
     }
 }
 
+/** Returns removed items to the places they had. */
+fun putBack(now: List<String>, removed: List<IndexedValue<String>>): List<String> {
+    if (removed.isEmpty()) return now
+    val out = now.toMutableList(); val known = now.toHashSet()
+    removed.forEach { (at, uri) -> if (known.add(uri)) out.add(at.coerceAtMost(out.size), uri) }
+    return out
+}
 /** @param order download numbers of the files that belong to the same list */
 fun placed(now: List<String>, uri: String, id: Long, order: Map<String, Long>): List<String> {
     val rest = now - uri

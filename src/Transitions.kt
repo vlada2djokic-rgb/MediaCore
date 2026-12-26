@@ -67,6 +67,12 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
 
     override fun run() {
         count()
+        val id = player.currentMediaItem?.mediaId
+        if (id != null && player.isPlaying) Skips.next(id, player.currentPosition, player.duration)?.let { to ->
+            val from = player.currentPosition
+            player.seekTo(to)
+            Hub.say("Preskočen označeni deo", "Vrati") { Skips.undo(id, from); if (player.currentMediaItem?.mediaId == id) player.seekTo(from) }
+        }
         val period = prefs.getInt("cross", 0) * 1000L
         val left = player.duration - player.currentPosition
         val next = player.nextMediaItemIndex
