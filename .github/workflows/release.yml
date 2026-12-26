@@ -37,6 +37,8 @@ jobs:
           apk="MediaCore-${GITHUB_REF_NAME#v}.apk"; extra=()
           if [ "$SIGNED" != true ]; then apk="MediaCore-${GITHUB_REF_NAME#v}-test.apk"; extra=(--prerelease); fi
           cp build/outputs/apk/release/*.apk "$apk"
-          "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$apk"
+          certs=$("$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$apk"); echo "$certs"
+          # Phones accept an update only with the same certificate, so a release with another key must not go out.
+          if [ "$SIGNED" = true ] && ! grep -q c1d9fc9280944421edfe785160363637 <<< "$certs"; then echo "::error::The APK is signed with a different key. Check the four MEDIACORE secrets."; exit 1; fi
           sha256sum "$apk" | tee "$apk.sha256"
           gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --repo "$GITHUB_REPOSITORY" --title "MediaCore ${GITHUB_REF_NAME#v}" --notes-file RELEASE.md "${extra[@]}"
