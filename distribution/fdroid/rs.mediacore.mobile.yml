@@ -1,0 +1,27 @@
+Categories:
+  - Multimedia
+  - Online Media Player
+License: GPL-3.0-only
+SourceCode: https://github.com/vlada2djokic-rgb/MediaCore/tree/f-droid
+IssueTracker: https://github.com/vlada2djokic-rgb/MediaCore/issues
+Changelog: https://github.com/vlada2djokic-rgb/MediaCore/blob/f-droid/RELEASE.md
+
+AutoName: MediaCore
+AntiFeatures:
+  NonFreeNet:
+    en-US: Online search and playback can use proprietary services including YouTube and SoundCloud.
+
+RepoType: git
+Repo: https://github.com/vlada2djokic-rgb/MediaCore.git
+
+Builds:
+  - versionName: 2.2.1-fdroid
+    versionCode: 19
+    commit: 9cfff4b22f7013d5dab4dc128a196be4bbc83d45
+    gradle:
+      - yes
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 2.2.1-fdroid
+CurrentVersionCode: 19
