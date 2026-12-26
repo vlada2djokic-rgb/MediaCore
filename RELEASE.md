@@ -1,18 +1,16 @@
-**Novo**
-- Nov izgled: mirna pozadina, a boju daju omoti pesama
-- Plejer u boji omota, sa stihom koji se upravo peva. Slike sa YouTube-a vide se cele
-- Biblioteka sa jednim redom kartica. Plejliste imaju slike i svoje stranice
-- Početna sa velikom karticom za nastavak slušanja i prečicama
-- Svetla tema, tamna tema ili kao na telefonu (Podešavanja → Izgled)
-- Prevlačenje malog plejera levo ili desno menja pesmu
-- Oštriji omoti iz YouTube Music pretrage
-- Uvoz M3U pravi novu plejlistu sa imenom fajla
+## MediaCore 2.1.0
 
-**Ispravke**
-- Puštena epizoda podcasta ima prave opcije i za nju se ne traži tekst pesme
+### Šta je novo
 
-**Instalacija**
+- Plejer prikazuje talas izmeren iz zvuka pesme. Lokalni snimci do 15 minuta mogu da se analiziraju unapred. Kod strimova i u režimu štednje baterije talas se popunjava tokom slušanja.
+- Izaberi **Podešavanja → Format preuzimanja**. Strelica odmah pokreće preuzimanje, a tri tačke otvaraju ručni izbor. Dostupni su MP3, M4A, Opus i video do 1080p za brzo preuzimanje, u zavisnosti od izvora.
+- Pametne plejliste se osvežavaju prema pravilima koja izabereš. Pravila ulaze u rezervnu kopiju.
+- Novi izgled plejera i biblioteke, boje omota, izbor teme, stranice izvođača i vertikalni ekvilajzer.
+- Statistika slušanja po danima i mesecima, privatno slušanje i grupno uređivanje oznaka u biblioteci.
+- Manje osvežavanja u pozadini. Lokalna reprodukcija više ne drži Wi-Fi aktivnim.
 
-Instalira se preko verzija 1.2.0 i 1.3.0 i podaci ostaju. Prelazak sa starijih verzija opisan je u README-u.
+### Nadogradnja
 
-Fajl sa nastavkom `-test` ima zaseban paket i instalira se pored postojeće aplikacije.
+Za Android 9 i noviji preuzmi **MediaCore-2.1.0.apk** i instaliraj ga preko zvanične verzije 1.2.0 ili 1.3.0. **Nemoj deinstalirati postojeću aplikaciju.** Pre nadogradnje možeš da sačuvaš rezervnu kopiju u Podešavanjima. Kopija čuva podatke biblioteke, ali ne i same medijske fajlove.
+
+Testne verzije sa oznakom `-test` imaju zaseban paket. Za prenos biblioteke iz testne verzije ili prelazak sa izdanja pre 1.2.0 pogledaj [uputstvo za instalaciju](https://github.com/vlada2djokic-rgb/MediaCore/blob/v2.1.0/README.md#instalacija).
