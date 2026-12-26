@@ -3,7 +3,7 @@ import re,subprocess,time,xml.etree.ElementTree as ET
 def adb(*cmd):
     return subprocess.check_output(['adb',*cmd],text=True,errors='replace',timeout=35)
 def shell(*cmd):return adb('shell',*cmd)
-package='rs.mediacore.mobile'
+package='rs.mediacore.mobile.fdroidtest'
 def launch():
     print(shell('am','start','-W','-n',package+'/rs.mediacore.alpha.Main'))
 def wait_text(text,tap=False):

@@ -77,14 +77,6 @@ import kotlinx.coroutines.withContext
                 Tool(Icons.Settings, "Podešavanja") { Ui.settings = true }
             }
         }
-        Hub.release?.let { r ->
-            item {
-                Column(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))) {
-                    Text(text("Dostupno je novo izdanje") + " ${r.version}", Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp), fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.padding(horizontal = 4.dp)) { TextButton({ openRelease() }, enabled = !Hub.busy) { Text(text("Preuzmi i instaliraj")) }; TextButton({ web(r.page) }) { Text(text("Šta je novo")) } }
-                }
-            }
-        }
         item {
             Chips {
                 Chip("Za tebe", true) { mix() }

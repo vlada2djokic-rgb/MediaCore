@@ -18,13 +18,15 @@ PASS fastlane\metadata\android\sr\images\phoneScreenshots\1.png
 PASS fastlane\metadata\android\sr\images\phoneScreenshots\2.png
 PASS fastlane\metadata\android\sr\images\phoneScreenshots\3.png
 PASS fastlane\metadata\android\sr\images\phoneScreenshots\4.png
-PASS production digest
-PASS production signer
-PASS package MediaCore-2.2.1.apk
-PASS zip MediaCore-2.2.1.apk
-PASS package MediaCore-release-unsigned.apk
-PASS zip MediaCore-release-unsigned.apk
-PASS permission parity
-PASS identical uncompressed payload outside META-INF []
-{'tests': 65, 'skipped': 4, 'errors': 0, 'failures': 0}
+PASS release identity
+PASS release debug status
+PASS release no installer permission
+PASS release integrity
+PASS release no GitHub updater
+PASS debug identity
+PASS debug debug status
+PASS debug no installer permission
+PASS debug integrity
+PASS debug no GitHub updater
+{'tests': 64, 'skipped': 3, 'errors': 0, 'failures': 0}
 PASS unit tests

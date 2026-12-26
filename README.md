@@ -1,4 +1,6 @@
-# MediaCore 2.2.1
+# MediaCore 2.2.1 za F-Droid
+
+Kandidat za katalog. [Provera i dokumentacija](distribution/fdroid/README.md) · [Privatnost](distribution/fdroid/PRIVACY.md)
 
 Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 19. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
@@ -39,17 +41,7 @@ Sve opcije su besplatne. Kod je razvijan na grani `Dizajn4MediaCore`.
 
 ## Instalacija
 
-APK je u odeljku Releases.
-
-- **MediaCore-x.y.z.apk** je potpisan stalnim ključem. Od verzije 1.2.0 svako sledeće izdanje se instalira preko prethodnog i podaci ostaju. Starije verzije imaju drugi ključ, pa se prelazi jednom, po koracima ispod.
-- **MediaCore-x.y.z-test.apk** nastaje kad ključ nije podešen u repozitorijumu. Ima zaseban paket (rs.mediacore.mobile.test), pa se instalira pored postojeće aplikacije i ne vidi njene podatke. Prenesi ih kroz Podešavanja → Rezervna kopija i Vrati iz kopije. Foldere sa muzikom prvo ponovo dodaj, jer Android dozvolu daje posebno svakoj aplikaciji. Testna izdanja sa istim potpisom mogu da se nadograde jedno preko drugog. Ako je potpis drugačiji, sačuvaj rezervnu kopiju pre uklanjanja stare testne verzije.
-
-### Prelazak sa verzija pre 1.2.0
-
-1. U staroj aplikaciji: Podešavanja → Rezervna kopija. Sačuvaj fajl u Download ili na Drive.
-2. Samo za verzije 0.8–1.0: preko računara prekopiraj preuzete fajlove iz `Android/data/rs.mediacore.mobile/files/Download`. Android briše taj folder zajedno sa starom aplikacijom.
-3. Deinstaliraj staru aplikaciju i instaliraj novu.
-4. Dodaj foldere sa muzikom, pa izaberi Podešavanja → Vrati iz kopije.
+Testni APK koristi rs.mediacore.mobile.fdroidtest i ima zasebnu biblioteku. Release APK je nepotpisan za izgradnju u F-Droidu. Ne uklanjaj postojeću aplikaciju radi testiranja. Pri prelasku između distribucija potpis mora da se podudara za direktnu nadogradnju.
 
 ## Rad sa aplikacijom
 
@@ -92,15 +84,13 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 | `src/Pick.kt`, `Follow.kt` | izbor više stavki i praćenje |
 | `src/Words.kt`, `Import.kt` | tekst, titlovi, preskakanje, uređivanje i uvoz lista |
 | `src/Design.kt`, `Mood.kt` | teme, font i boja omota |
-| `src/Leveler.kt`, `Updates.kt` | ujednačena jačina i ažuriranje |
+| src/Leveler.kt | ujednačena jačina |
 | `src/Bulk.kt`, `Main.kt`, `Screens.kt`, `Shelf.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
 
 ### Izdanje
 
-Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum. Čuvaj ga na još jednom mestu: bez njega nova verzija ne može da se instalira preko postojeće.
-
-Aplikacija jednom dnevno, ili na zahtev, proverava poslednje izdanje na GitHub-u. To može da se isključi u Podešavanjima. Pre instalacije se proveravaju paket, verzija i sertifikat. Test izdanje (`-test`) nema ovu proveru.
+Pokreni ./gradlew assembleRelease za nepotpisani paket i ./gradlew assembleDebug za lokalnu probu. Ažuriranja ove grane vodi F-Droid klijent.
 
 ## Licence
 
-MediaCore je dostupan pod GNU GPL v3 (LICENSE). Komponente zadržavaju svoje licence. NewPipeExtractor v0.27.2 je rad TeamNewPipe i saradnika, GPL v3 ili novija, https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2 . MediaCore nije zvanična aplikacija projekta NewPipe. Jump3r 1.0.5 (The L.A.M.E. project i Sciss) je neizmenjena biblioteka pod LGPL 2.1 ili novijom. Izvor i licenca su u licenses. Možeš zameniti libs/jump3r.jar kompatibilnom bibliotekom i ponovo izgraditi aplikaciju. Izmene i obrnuti inženjering za proveru izmena su dozvoljeni u skladu sa LGPL.
+MediaCore je dostupan pod GNU GPL v3 (LICENSE). Komponente zadržavaju svoje licence. NewPipeExtractor v0.27.2 je rad TeamNewPipe i saradnika, GPL v3 ili novija, https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.2 . MediaCore nije zvanična aplikacija projekta NewPipe. Jump3r 1.0.5 (The L.A.M.E. project i Sciss) je neizmenjena biblioteka pod LGPL 2.1 ili novijom. [Izvorni kod Jump3r](https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/jump3r-1.0.5-sources.jar) i tekst licence u licenses/LGPL-2.1 dostupni su za proveru. Zavisnost se može zameniti u build.gradle. Izmene i obrnuti inženjering za proveru izmena su dozvoljeni u skladu sa LGPL.

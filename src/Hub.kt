@@ -84,7 +84,6 @@ object Hub {
     /** Progress of a long task such as a folder scan or an MP3 export, or empty. */
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
-    var release by mutableStateOf<Release?>(null)
 
     val demo by lazy { Track("android.resource://${app.packageName}/" + R.raw.aurora, "Aurora", "Muzika") }
     private var started = false
@@ -114,7 +113,6 @@ object Hub {
         Subs.language = prefs.getString("subs", "")!!
         Follows.load()
         // Checked again, because the stored one may be installed by now.
-        release = prefs.getString("found", null)?.let { newer(it, version()) }
         hearts = prefs.getStringSet("hearts", emptySet())!!.toSet()
         activeList = prefs.getString("active", "Moja plejlista")!!
         val order = JSONArray(prefs.getString("listOrder", "[]")).strings()
@@ -123,7 +121,6 @@ object Hub {
         load()
     }
 
-    fun version() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
 
     fun load() {
         failed = false

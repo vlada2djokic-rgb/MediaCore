@@ -143,7 +143,6 @@ class Main : ComponentActivity() {
         future.addListener({
             if (!isDestroyed) runCatching { future.get() }.onSuccess { c -> controller = c; watch(c); speak() }.onFailure { Hub.say("Plejer nije dostupan") }
         }, mainExecutor)
-        checkUpdates(false)
         Hub.ready { scanTags(); Downloads.kick(); Follows.refresh() }
         setContent { Theme { App() } }
     }

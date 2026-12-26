@@ -1,17 +1,11 @@
-# MediaCore · request for packaging review
+# MediaCore 2.2.1-fdroid
 
-[Source at v2.2.1](https://github.com/vlada2djokic-rgb/MediaCore/tree/v2.2.1) · [Release](https://github.com/vlada2djokic-rgb/MediaCore/releases/tag/v2.2.1) · rs.mediacore.mobile · 19 · minSdk 28 · targetSdk 35
+Request for packaging review of rs.mediacore.mobile, versionCode 19, minSdk 28, targetSdk 35. The repository branch is f-droid. Build from the commit in rs.mediacore.mobile.yml. Use assembleRelease. The debug package is for local testing only.
 
-MediaCore plays user-selected local files, radio, podcasts and online services. It supports playlist rules, background playback, recording downloads, audio conversion and caching. Please review the network services, download permissions, licenses and existing GitHub updater before considering inclusion. No functionality has been disabled for this candidate.
+The app plays local and online media and supports caching, downloading recordings, audio conversion and subscription checks. NonFreeNet is proposed due to optional proprietary services including YouTube. Please review online sources, content rights, artwork, the demo track, licensing and any additional anti-features. See PRIVACY.en.md for automatic lyrics requests, update handling and network use.
 
-## Review points
+This branch removes the GitHub updater, package installer permission and APK provider. No upstream APK signing is configured. The F-Droid client manages updates. The separate GitHub distribution uses the same production package and a different build. Do not use its APK as a reproducibility reference or assume cross-signature upgrades work.
 
-* NonFreeNet is proposed for proprietary online services. Automatic lyrics lookup, feed refresh, artwork, streaming, update checks and optional SponsorBlock are documented in PRIVACY.en.md. Assess any further anti-features with the maintainers.
-* GitHub checks default to on. The APK is fetched on user action. The current UI does not explicitly explain that direct updates bypass F-Droid review. Please assess this against the opt-in rule. No claim of an exemption.
-* The project ships a GPLv3 license. Confirm the SPDX choice with the author, rights to the bundled Aurora demo, imagery, and third-party service and download terms. Onest is covered by licenses/Onest-OFL.txt. Jump3r is LGPL 2.1 or later. The repository has its sources and license. Its v1.0.5 JAR matches Maven Central byte for byte. NewPipeExtractor v0.27.2 is GPLv3 or later. Review the complete dependency list, including JitPack artifacts, and any runtime script processing. Build-time scanner exceptions are not requested.
-* The metadata targets the published release. Fastlane assets must be included upstream before submission. Screenshots show existing Serbian screens from the 2.x series. Retake if a screen changes.
-* A local build compared equal for all uncompressed entries outside META-INF. This is not proof of reproducibility. Verify on fdroidserver with the signed upstream APK before enabling Binaries and AllowedAPKSigningKeys. Avoid replacing existing installations with a differently signed build.
+Jump3r is resolved from Maven Central. Project licensing is GPLv3. Check licenses/ for Onest and Jump3r terms, and dependencies.txt for the runtime inventory, including the JitPack dependencies. No scanner bypasses are requested.
 
-## Smoke test
-
-Launch without an account, play Aurora, open the player and cycle all waveform modes. Seek, pause, resume and send the app to the background. Check notification controls. Add an authorized local file through the Android picker, create a playlist, relaunch and confirm persistence. With an authorized online source, check buffered shading, network interruption and recovery. Test consent before any update download. Verify no private data is included in public issue reports.
+Test without signing in. Play Aurora, try the waveform controls, switch to another app and return. Test a local playlist, a permitted download and recovery from interrupted streaming. Check Settings for the F-Droid update notice.

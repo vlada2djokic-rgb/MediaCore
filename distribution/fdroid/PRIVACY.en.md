@@ -1,6 +1,6 @@
 # MediaCore 2.2.1 privacy notice
 
-26 December 2026 · rs.mediacore.mobile · v2.2.1
+rs.mediacore.mobile · 2.2.1-fdroid
 
 MediaCore requires no account. The library, playlists, favorites, preferences, searches, positions and listening statistics are stored on the device. Android lets you choose files and folders. The waveform uses player audio without microphone access. The app includes no advertising or standalone usage analytics service.
 
@@ -12,7 +12,7 @@ Search, streaming and downloads can send search terms, URLs and identifiers to t
 
 Automatic lyrics lookup is enabled initially. Opening the player can send the artist and title, including for local music, to LRCLIB. Disable lookup in Settings. Optional SponsorBlock requests include a prefix of a hashed video identifier. Spotify archives are read locally. Matching can send track names and artists to search providers. Supported links can be sent to Spotify oEmbed.
 
-By default the official app checks GitHub daily for releases. Turn off automatic checks in Settings. Choosing to update downloads an APK and invokes the Android installer.
+Updates are managed by the F-Droid client. This build does not check for or install APK updates.
 
 ## Your controls
 

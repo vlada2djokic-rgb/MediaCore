@@ -79,13 +79,10 @@ class LogicTest {
         assertEquals("a song starts over", 0, resumeAt(100_000, 240_000))
         assertEquals(0, resumeAt(10_000, hour)); assertEquals(0, resumeAt(hour - 70_000, hour)); assertEquals(0, resumeAt(5000, 0))
     }
-    @Test fun newRelease() {
-        fun json(tag: String, vararg files: String) = """{"tag_name":"$tag","html_url":"https://github.com/o/r/releases/tag/$tag","assets":[${files.joinToString { """{"browser_download_url":"$it"}""" }}]}"""
-        val apk = "https://github.com/o/r/releases/download/v1.10.0/MediaCore-1.10.0.apk"
-        assertEquals(apk, newer(json("v1.10.0", "$apk.sha256", apk), "1.9.5")!!.file)
-        assertNull(newer(json("v1.10.0", apk), "1.10.0")); assertNull(newer(json("v1.2.0", apk), "1.10.0"))
-        assertNull("test build", newer(json("v2.0.0", "https://github.com/o/r/x-test.apk"), "1.0.0"))
-        assertNull("foreign address", newer(json("v2.0.0", "https://example.org/x.apk"), "1.0.0")); assertNull(newer("x", "1.0.0"))
+    @Test fun fdroidNoPackageInstaller() {
+        val manifest = java.io.File("AndroidManifest.xml").readText()
+        assertFalse(manifest.contains("REQUEST_INSTALL_PACKAGES"))
+        assertFalse(manifest.contains("@xml/updates"))
     }
     @Test fun severalItems() {
         val all = listOf("a", "b", "c", "d")
@@ -142,14 +139,6 @@ class LogicTest {
         assertEquals("3", best(want, listOf(live, other, right, clip))?.url); assertEquals("4", best(want, listOf(other, clip))?.url); assertNull(best(want, listOf(live, other)))
         assertEquals("1", best(Wanted("Yellow (Live)", "Coldplay", 268), listOf(right, live))?.url)
         assertEquals("track", spotify("https://open.spotify.com/intl-de/track/3AJ?si=1")); assertNull(spotify("https://example.org/track/3AJ"))
-    }
-    /** Contacts GitHub: ./gradlew testDebugUnitTest -Plive */
-    @Test fun releaseDownload() {
-        org.junit.Assume.assumeTrue(java.lang.Boolean.getBoolean("live"))
-        val out = java.io.ByteArrayOutputStream(); var last = 0
-        grab("https://github.com/JunkFood02/Seal/releases/download/v1.13.1/Seal-1.13.1-armeabi-v7a-release.apk", out) { last = it }
-        assertEquals("PK", String(out.toByteArray(), 0, 2)); assertEquals(100, last)
-        assertThrows(java.io.IOException::class.java) { grab("https://example.org/x.apk", out) {} }
     }
     private fun tone(loudness: Loudness, rate: Int, seconds: Int, size: Double, channels: Int, only: Int = -1) {
         for (i in 0 until rate * seconds) { val v = size * kotlin.math.sin(2 * Math.PI * 997 * i / rate); for (c in 0 until channels) loudness.add(c, if (only < 0 || only == c) v else 0.0) }

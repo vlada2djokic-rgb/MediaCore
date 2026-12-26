@@ -1,6 +1,6 @@
 # MediaCore 2.2.1 — privatnost i podaci
 
-Verzija dokumenta od 26. decembra 2026. Odnosi se na javni kod oznake v2.2.1 i paket rs.mediacore.mobile.
+Izdanje 2.2.1-fdroid za rs.mediacore.mobile.
 
 ## Šta ostaje na uređaju
 
@@ -14,7 +14,7 @@ Privatno slušanje pauzira novo lokalno beleženje istorije, pozicija i statisti
 - Automatsko traženje teksta je početno uključeno. Kada su podaci dostupni, LRCLIB može dobiti naziv pesme i izvođača, uključujući za lokalne snimke. Opcija se gasi u Podešavanjima. Opciono preskakanje delova videa šalje SponsorBlock-u prefiks heša identifikatora videa.
 - Praćenje izvora može pokrenuti periodične provere i izabrana preuzimanja u pozadini. Isključi praćenje na stranici izvora kada više nije potrebno.
 - Spotify arhiva se obrađuje na uređaju. Nazivi i izvođači se mogu slati radi pronalaženja odgovarajućih snimaka. Pri otvaranju podržanog Spotify linka aplikacija može kontaktirati Spotify oEmbed.
-- Zvanična verzija podrazumevano proverava najnovije izdanje na GitHubu jednom dnevno. Automatska provera se isključuje u Podešavanjima. Ručni izbor ažuriranja pokreće preuzimanje APK-a. Android odlučuje o instalaciji.
+- Ažuriranja vodi F-Droid klijent. MediaCore u ovom izdanju ne traži niti preuzima APK ažuriranja.
 
 Privatno slušanje ne zaustavlja ove zahteve. Spoljni servisi primenjuju sopstvena pravila čuvanja podataka.
 

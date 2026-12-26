@@ -1,7 +1,7 @@
 name: Android build
 on:
   push:
-    branches: [main]
+    branches: [f-droid]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -19,7 +19,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Build and check Android packages
-        run: ./gradlew --no-daemon :provider:test testDebugUnitTest assembleDebug assembleRelease
+        run: ./gradlew --no-daemon :provider:test testReleaseUnitTest assembleDebug assembleRelease
+      - name: Check F-Droid packages and metadata
+        run: python3 distribution/fdroid/check.py
       - name: Archive development APK only
         uses: actions/upload-artifact@v4
         with:

@@ -143,7 +143,6 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
 
 @Composable private fun Group(s: String) = Text(text(s), Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), style = MaterialTheme.typography.labelLarge, color = muted)
 @Composable fun Main.SettingsSheet(close: () -> Unit) = Sheet(close, "Podešavanja") {
-    var auto by remember { mutableStateOf(Hub.prefs.getBoolean("autoUpdate", true)) }
     fun flag(key: String, value: Boolean) = Hub.prefs.edit().putBoolean(key, value).apply()
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Group("Izgled")
@@ -176,13 +175,8 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Line(Icons.Folder, "Rezervna kopija", "Čuva liste i veze do fajlova, ne i muziku") { createBackup(); close() }
         Line(Icons.Queue, "Uvezi sa Spotify-ja", "Tvoje plejliste, bez naloga i reklama") { close(); Ui.spotify = true }
         Line(Icons.Retry, "Vrati iz kopije", "Postojeće stavke ostaju") { pickBackup(); close() }
-        if (updatable) {
-            Group("Ažuriranje")
-            Line(Icons.Retry, "Proveri automatski", "Jednom dnevno, sa GitHub-a", trailing = { Switch(auto, null) }) { auto = !auto; flag("autoUpdate", auto) }
-            val release = Hub.release
-            if (release == null) Line(Icons.Search, "Proveri sada") { checkUpdates(true); close() }
-            else Line(Icons.Download, "Preuzmi i instaliraj", release.version) { openRelease(); close() }
-        }
+        Group("Ažuriranje")
+        Hint(label("Ažuriraj aplikaciju preko F-Droid klijenta.", "Update the app using the F-Droid client."), Modifier.padding(20.dp, 6.dp))
         Group("O aplikaciji")
         Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0\nOnest • OFL 1.1\nSponsorBlock • CC BY-NC-SA 4.0\nLRCLIB", Modifier.padding(20.dp, 6.dp))
         TextButton({ web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/") }, Modifier.padding(horizontal = 12.dp)) { Text("Jump3r") }

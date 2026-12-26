@@ -6,6 +6,6 @@ Play music and video from your device, listen to radio and podcasts, or search s
 • Import M3U playlists and back up library data.
 • Save recordings you have permission to download.
 
-Online features contact third-party services. Private listening pauses local history and statistics, but network requests still reach the services you use. Updates can also be offered via GitHub. No subscription or advertising.
+Online features contact third-party services. Private listening pauses local history and statistics, but network requests still reach the services you use. Updates are managed by F-Droid. No subscription or advertising.
 
 The supplied screenshots show the Serbian interface. English is available in Settings.

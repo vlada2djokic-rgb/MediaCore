@@ -6,4 +6,4 @@ Slušaj muziku sa telefona, radio i podkaste, gledaj video ili pretraži podrža
 • Uvezi M3U liste i sačuvaj rezervnu kopiju biblioteke.
 • Preuzimaj samo snimke za koje imaš dozvolu.
 
-Onlajn funkcije kontaktiraju spoljne servise i tokom privatnog slušanja. Aplikacija može ponuditi ažuriranje preko GitHuba. Bez pretplate i reklama.
+Onlajn funkcije kontaktiraju spoljne servise i tokom privatnog slušanja. Ažuriranja vodi F-Droid klijent. Bez pretplate i reklama.

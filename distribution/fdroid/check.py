@@ -20,19 +20,18 @@ sdk=Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0"
 def output(tool,*args):
     ext=(".bat" if tool=="apksigner" else ".exe") if os.name=="nt" else ""
     return subprocess.check_output([str(sdk/(tool+ext)),*args],encoding="utf8",errors="replace")
-official,candidate=map(Path,sys.argv[1:3])
-require(hashlib.sha256(official.read_bytes()).hexdigest()=="b89aab3aa8f5c63ba83b21d1c23608eb7bc4d7f881ac7811f056132e30eeae38","production digest")
-require("c1d9fc9280944421edfe78516036363710811a2bea4942dca788dddb81afbaf4" in output("apksigner","verify","--print-certs",str(official)),"production signer")
-for apk in [official,candidate]:
+for variant,suffix in (("release",""),("debug",".fdroidtest")):
+    apk,=Path("build/outputs/apk",variant).glob("*.apk")
     badging=output("aapt","dump","badging",str(apk))
-    require("name='rs.mediacore.mobile' versionCode='19' versionName='2.2.1'" in badging and "application-debuggable" not in badging and "targetSdkVersion:'35'" in badging,"package "+apk.name)
-    with zipfile.ZipFile(apk) as z: require(z.testzip() is None,"zip "+apk.name)
-require(output("aapt","dump","permissions",str(official))==output("aapt","dump","permissions",str(candidate)),"permission parity")
-with zipfile.ZipFile(official) as a, zipfile.ZipFile(candidate) as b:
-    for file in ("res/raw/aurora.mp3","res/font/onest.ttf"):
-        if file in a.namelist(): require(a.read(file)==b.read(file),file)
-    diff=[n for n in set(a.namelist())|set(b.namelist()) if not n.startswith("META-INF/") and (n not in a.namelist() or n not in b.namelist() or a.read(n)!=b.read(n))]
-    require(not diff, "identical uncompressed payload outside META-INF "+str(sorted(diff)[:10]))
+    name="2.2.1-fdroid"+("-test" if suffix else "")
+    require(f"name='rs.mediacore.mobile{suffix}' versionCode='19' versionName='{name}'" in badging,variant+" identity")
+    require(("application-debuggable" in badging)==bool(suffix),variant+" debug status")
+    require("REQUEST_INSTALL_PACKAGES" not in output("aapt","dump","permissions",str(apk)),variant+" no installer permission")
+    with zipfile.ZipFile(apk) as z:
+        require(z.testzip() is None,variant+" integrity")
+        require(all(b"api.github.com/repos/vlada2djokic-rgb/MediaCore/releases" not in z.read(n) for n in z.namelist() if n.endswith(".dex")),variant+" no GitHub updater")
+    if suffix: output("apksigner","verify",str(apk))
+
 suites=[ET.parse(f).getroot() for d in ("build/test-results/testReleaseUnitTest","provider/build/test-results/test") for f in Path(d).glob("TEST-*.xml")]
 counts={k:sum(int(s.get(k,0)) for s in suites) for k in ("tests","skipped","errors","failures")}
 print(counts)

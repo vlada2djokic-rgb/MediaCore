@@ -8,12 +8,11 @@ android {
  compileSdk 35
  compileOptions { coreLibraryDesugaringEnabled true;  sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
- defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 19; versionName '2.2.1' }
- // The private key stays outside the project. Without it the release gets the development key and its own package name,
- // so it installs next to a signed MediaCore instead of conflicting with it.
- def keyFile = System.getenv('MEDIACORE_KEYSTORE')
- signingConfigs { if (keyFile) release { storeFile file(keyFile); storePassword System.getenv('MEDIACORE_STORE_PASSWORD'); keyAlias System.getenv('MEDIACORE_KEY_ALIAS'); keyPassword System.getenv('MEDIACORE_KEY_PASSWORD') } }
- buildTypes { release { signingConfig keyFile ? signingConfigs.release : signingConfigs.debug; if (!keyFile) { applicationIdSuffix '.test'; versionNameSuffix '-test' } } }
+ defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 19; versionName '2.2.1-fdroid' }
+ buildTypes {
+  release { signingConfig null }
+  debug { applicationIdSuffix '.fdroidtest'; versionNameSuffix '-test' }
+ }
  sourceSets.main { manifest.srcFile 'AndroidManifest.xml'; res.srcDirs=['res']; java.srcDirs=['src'] }
  sourceSets.test.java.srcDirs=['test']
  testOptions.unitTests.returnDefaultValues=true
@@ -24,7 +23,7 @@ dependencies {
  annotationProcessor 'androidx.room:room-compiler:2.6.1'
  implementation project(':provider')
  coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
- implementation files('libs/jump3r.jar')
+ implementation 'de.sciss:jump3r:1.0.5'
  implementation 'androidx.activity:activity-compose:1.10.0'
  implementation 'androidx.compose.material3:material3:1.3.1'
  implementation 'androidx.media3:media3-exoplayer:1.5.1'
