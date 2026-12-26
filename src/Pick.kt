@@ -112,6 +112,7 @@ class Act(val icon: ImageVector, val name: String, val danger: Boolean = false, 
     }, content)
     val close = { sheet = "" }
     when (sheet) {
+        "tags" -> BatchTags(chosen) { close(); Pick.clear() }
         "lists" -> ListsSheet(chosen) { close(); Pick.clear() }
         "delete" -> {
             val files = chosen.filter { it.downloaded }
@@ -121,6 +122,7 @@ class Act(val icon: ImageVector, val name: String, val danger: Boolean = false, 
         }
         "more" -> Sheet(close, text("Izabrano: ") + chosen.size) {
             fun done(run: () -> Unit) { run(); close(); Pick.clear() }
+            Line(Icons.Edit, label("Uredi oznake", "Edit tags")) { sheet = "tags" }
             Line(Icons.Queue, "Pusti sledeće") { done { enqueue(chosen, true) } }
             Line(Icons.Add, "Dodaj u red") { done { enqueue(chosen) } }
             val loved = chosen.all { it.uri in Hub.hearts }

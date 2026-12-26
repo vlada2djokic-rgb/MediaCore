@@ -136,7 +136,7 @@ class Playback : MediaLibraryService() {
             override fun onAudioSessionIdChanged(id: Int) = bindEq(id)
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (item?.mediaId != refused) { refused = ""; tries = 0 }
-                store.edit().putString("last", item?.mediaId ?: return).apply()
+                if (!Hub.privateMode) store.edit().putString("last", item?.mediaId ?: return).apply()
             }
             override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.clear()

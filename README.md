@@ -1,6 +1,16 @@
-# MediaCore 1.4.0
+# MediaCore 2.0.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 15. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 16. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+
+## Novo u verziji 2.0
+
+Sve opcije su besplatne. Razvojna grana je `Dizajn4MediaCore`.
+
+- Na početnoj su prečice za pametne liste, radio, podkaste i statistiku. U plejeru prevuci omot za promenu pesme, dodirni izvođača za albume u biblioteci ili prevuci po traci za premotavanje. Talas je stilizovan prikaz napretka, nije analiza amplitude.
+- Biblioteka → Pametne. Napravi listu ili prilagodi predlog. Svi izabrani uslovi važe zajedno. „Nikad“ bira stavke bez zabeleženog slušanja, a „90+ dana“ prethodno slušane stavke. Lista se preračunava pri otvaranju i izmenama. Red koji već svira se ne menja. Ikona olovke otvara izmenu ili brisanje pravila. Rezervna kopija uključuje pravila. Pri vraćanju prednost ima istoimeno pravilo na telefonu.
+- Za grupnu izmenu oznaka dugo pritisni stavku, izaberi ostale, pa Još → Uredi oznake. Menjaju se samo podaci u biblioteci.
+- Statistika prikazuje poslednjih sedam dana ili dvanaest meseci, od instalacije verzije 2.0. Dodirni stubić za trajanje. Ukupno vreme i najčešće slušani izvođači obuhvataju i starija slušanja.
+- U Podešavanjima izaberi boju, uključi boje omota ili privatno slušanje. Privatno slušanje pauzira lokalno beleženje pretraga, slušanja i pozicija. Mrežni servisi i dalje dobijaju zahteve za sadržaj.
 
 ## Instalacija
 
@@ -23,7 +33,7 @@ APK je u odeljku Releases.
 - **Pretraga**: YouTube, YouTube Music (samo zvanične pesme), SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate. Zvonce u zaglavlju kanala ili podcasta uključuje praćenje: Android nekoliko puta dnevno proverava ima li nečeg novog, a novo može i samo da se preuzme.
 - **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Cela plejlista, kanal ili podcast preuzima se strelicom u zaglavlju liste: izabereš format i stavke, a već preuzete se preskaču. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
 - **Biblioteka**: kartice Sve, Plejliste, Video i Preuzeto. Pod „Još“ su istorija, statistika, mogući duplikati i ostale liste. Znak plus dodaje foldere, fajlove i plejliste (M3U, Spotify). Svaka plejlista ima svoju stranicu, a izvoz i brisanje su u njenim opcijama. Pretraga radi i bez kvačica. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
-- **Plejer**: boja prati omot. Prevlačenje malog plejera levo ili desno menja pesmu. Tu su red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
+- **Plejer**: boja prati omot. Prevlačenje malog plejera levo ili desno menja pesmu. Tu su red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
 - **Izgled**: tamna ili svetla tema, ili kao na telefonu. Bira se u Podešavanjima.
 - **Preskakanje sponzorisanih delova** na YouTube-u uključuje se u Podešavanjima.
 - **Rezervna kopija** čuva reference, podatke o pesmama, liste, omiljeno, praćene kanale i obeleživače, ali ne i same fajlove. Čuvaj je privatno.

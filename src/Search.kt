@@ -47,7 +47,7 @@ object Finder {
     fun search() {
         val q = query.trim()
         if (q.isEmpty() && source != "Radio") { clear(); return }
-        if (q.isNotEmpty()) { recent = (listOf(q) + recent.filter { !it.equals(q, true) }).take(10); Hub.prefs.edit().putString("recent", JSONArray(recent).toString()).apply() }
+        if (!Hub.privateMode && q.isNotEmpty()) { recent = (listOf(q) + recent.filter { !it.equals(q, true) }).take(10); Hub.prefs.edit().putString("recent", JSONArray(recent).toString()).apply() }
         val from = source
         load(emptyList(), View("$from:$q", q, "")) { if (from in services) Pipes.search(from, q).let { r -> if (from == "YouTube") r else Pipes.Found(r.name, r.items.sortedBy { it.kind != "Snimak" }, r.more) } else online(from, q) }
     }

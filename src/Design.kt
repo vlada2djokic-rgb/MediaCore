@@ -25,7 +25,12 @@ import kotlinx.coroutines.withContext
 /** True when the light theme is shown. The player and the driving mode are always dark. */
 val LocalLight = staticCompositionLocalOf { false }
 /** Marks what is chosen or playing. Everything else is neutral, so the covers give the color. */
-val accent: Color @Composable @ReadOnlyComposable get() = if (LocalLight.current) Color(0xff5f43c9) else Color(0xffb9a4ff)
+val highlights = listOf(Color(0xffcefa83), Color(0xffff967f), Color(0xffb99fff), Color(0xff63dce0), Color(0xffffcb55))
+fun highlight(light: Boolean): Color {
+    val c = highlights[Hub.palette]
+    return if (light) lerp(c, Color.Black, .58f) else c
+}
+val accent: Color @Composable @ReadOnlyComposable get() = highlight(LocalLight.current)
 val muted: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurfaceVariant
 val love = Color(0xffff6f5e)
 private val palettes = listOf(0xffc4553bL, 0xff17808aL, 0xff3a6ea8L, 0xff8a4a74L, 0xffb07c1fL, 0xff4f8468L)
@@ -33,7 +38,7 @@ private val palettes = listOf(0xffc4553bL, 0xff17808aL, 0xff3a6ea8L, 0xff8a4a74L
 fun plain(title: String) = palettes[(title.hashCode() and Int.MAX_VALUE) % palettes.size].toInt()
 
 /** Interface text. Serbian is the source language and the key for the English translation. */
-fun text(s: String) = if (Hub.english) translations[s] ?: s else s
+fun text(s: String) = if (Hub.english) translations[s] ?: when (s) { "Pametne" -> "Smart"; "Izmeni" -> "Edit"; else -> s } else s
 /** A number with the right form of the noun: 1 pesma, 2 pesme, 5 pesama. */
 fun amount(n: Int, one: String, few: String, many: String) = "$n " + text(if (Hub.english) (if (n == 1) one else many) else form(n, one, few, many))
 fun form(n: Int, one: String, few: String, many: String) = when {
@@ -52,15 +57,15 @@ private val letters = Typography().run {
 
 @Composable fun Theme(light: Boolean = when (Hub.look) { "light" -> true; "auto" -> !isSystemInDarkTheme(); else -> false }, content: @Composable () -> Unit) {
     val ink = Color(0xff1b1a1d); val paper = Color(0xfff6f4f2)
-    val back = if (light) Color.White else if (Hub.dark) Color.Black else Color(0xff111113)
+    val back = if (light) Color.White else if (Hub.dark) Color.Black else Color(0xff101113)
     val scheme = if (light) lightColorScheme(
-        primary = ink, onPrimary = Color.White, primaryContainer = Color(0xffe4e0dd), onPrimaryContainer = ink,
+        primary = highlight(true), onPrimary = Color.White, primaryContainer = Color(0xffe4e0dd), onPrimaryContainer = ink,
         secondary = ink, onSecondary = Color.White, secondaryContainer = Color(0xffe8e5e3), onSecondaryContainer = ink, tertiary = Color(0xff5f43c9),
         background = back, onBackground = ink, surface = back, onSurface = ink, onSurfaceVariant = Color(0xff64616a), surfaceVariant = Color(0xffebe8e6),
         surfaceContainerLowest = back, surfaceContainerLow = Color(0xfff8f6f5), surfaceContainer = Color(0xfff6f4f3), surfaceContainerHigh = Color(0xfff3f1f0), surfaceContainerHighest = Color(0xffe8e5e3),
         inverseSurface = Color(0xff2b2a2d), inverseOnSurface = paper, inversePrimary = Color(0xffb9a4ff), outline = Color(0xff8a868c), outlineVariant = Color(0xffd9d5d3), error = Color(0xffb3261e),
     ) else darkColorScheme(
-        primary = paper, onPrimary = ink, primaryContainer = Color(0xff34343a), onPrimaryContainer = paper,
+        primary = highlight(false), onPrimary = ink, primaryContainer = Color(0xff34343a), onPrimaryContainer = paper,
         secondary = paper, onSecondary = ink, secondaryContainer = Color(0xff303035), onSecondaryContainer = paper, tertiary = Color(0xffb9a4ff),
         background = back, onBackground = paper, surface = back, onSurface = paper, onSurfaceVariant = Color(0xffaaa7a9), surfaceVariant = Color(0xff28282c),
         surfaceContainerLowest = back, surfaceContainerLow = Color(0xff171719), surfaceContainer = Color(0xff1a1a1d), surfaceContainerHigh = Color(0xff1e1e21), surfaceContainerHighest = Color(0xff2a2a2e),
@@ -118,6 +123,7 @@ private val letters = Typography().run {
 }
 @Composable fun Picture(bitmap: android.graphics.Bitmap?, title: String, icon: ImageVector, modifier: Modifier, corner: Dp) {
     val shape = modifier.clip(RoundedCornerShape(corner))
+    if (bitmap == null && title == "Aurora") { Sunset(shape); return }
     if (bitmap != null) Image(bitmap.asImageBitmap(), null, shape, contentScale = ContentScale.Crop)
     else {
         val color = Color(plain(title)); val dark = lerp(color, Color.Black, .45f)

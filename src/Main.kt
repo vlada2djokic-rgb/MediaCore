@@ -35,6 +35,7 @@ object Ui {
     var drive by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var studio by mutableStateOf(false)
+    var artist by mutableStateOf("")
     var official by mutableStateOf("")
     var category by mutableStateOf("Sve")
     /** The playlist whose page is open in the library, [HEARTS] for the favorites, or empty. */
@@ -196,7 +197,7 @@ class Main : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val c = controller
-        if (c?.currentMediaItem != null) Hub.prefs.edit().putString("last", Now.id).putLong("pos", c.currentPosition).apply()
+        if (!Hub.privateMode && c?.currentMediaItem != null) Hub.prefs.edit().putString("last", Now.id).putLong("pos", c.currentPosition).apply()
     }
     override fun onDestroy() { MediaController.releaseFuture(future); controller = null; super.onDestroy() }
     override fun onPictureInPictureModeChanged(on: Boolean, config: android.content.res.Configuration) { super.onPictureInPictureModeChanged(on, config); pip = on }
@@ -322,10 +323,11 @@ class Main : ComponentActivity() {
                 if (!Pick.active) Column {
                     if (Hub.loaded) MiniPlayer()
                     NavigationBar(containerColor = Color.Transparent) {
-                        labels.forEachIndexed { i, (name, icon) ->
+                        listOf(0, 1, 3, 2).forEach { i ->
+                            val (name, icon) = labels[i]
                             val active = if (i == 2) Downloads.jobs.count { it.active } else 0
                             NavigationBarItem(Ui.page == i, { if (Ui.page == i && i == 3) { if (Ui.list.isEmpty()) Ui.category = "Sve"; Ui.list = "" }; Ui.page = i }, { BadgedBox({ if (active > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Text("$active") } }) { Icon(icon, null) } }, label = { Text(text(name), maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.onSurface, selectedTextColor = MaterialTheme.colorScheme.onSurface, unselectedIconColor = muted, unselectedTextColor = muted))
+                                colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = accent, selectedTextColor = accent, unselectedIconColor = muted, unselectedTextColor = muted))
                         }
                     }
                 }
@@ -355,6 +357,7 @@ class Main : ComponentActivity() {
         }
         if (Ui.drive) { BackHandler { Ui.drive = false }; Theme(false) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Drive() } } }
         if (Ui.official.isNotEmpty()) { BackHandler { Ui.official = "" }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Official(Ui.official) } }
+        if (Ui.artist.isNotBlank()) ArtistSheet(Ui.artist) { Ui.artist = "" }
         Ui.options?.let { TrackSheet(it) { Ui.options = null } }
         Ui.source?.let { SourceSheet(it) { Ui.source = null } }
         Ui.bulk?.let { BulkSheet(it) { Ui.bulk = null } }

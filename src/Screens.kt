@@ -72,6 +72,7 @@ import kotlinx.coroutines.withContext
             Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Media", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("Core", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = accent)
+                Tool(Icons.History, "Statistika") { Ui.shelf("Statistika") }
                 Tool(Icons.Car, "Vožnja") { Ui.drive = true }
                 Tool(Icons.Settings, "Podešavanja") { Ui.settings = true }
             }
@@ -84,7 +85,15 @@ import kotlinx.coroutines.withContext
                 }
             }
         }
-        item { Hero(picks) }
+        item {
+            Chips {
+                Chip("Za tebe", true) { mix() }
+                Chip("Pametne") { Ui.shelf("Pametne") }
+                listOf("Radio","Podcast").forEach { s -> Chip(s) { Finder.query = ""; Finder.source = s; Finder.search(); Ui.page = 1 } }
+                Chip("Statistika", icon = Icons.History) { Ui.shelf("Statistika") }
+            }
+            Hero(picks)
+        }
         if (songs.size == 1) item {
             Column(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(24.dp)).padding(vertical = 14.dp)) {
                 Title("Dobro došli u MediaCore", Modifier.padding(horizontal = 20.dp))
@@ -131,7 +140,7 @@ import kotlinx.coroutines.withContext
     val t = if (fresh) picks.firstOrNull() ?: last else last
     val color = mood(t)
     val shape = RoundedCornerShape(26.dp)
-    Box(Modifier.padding(16.dp, 8.dp).fillMaxWidth().height(216.dp).clip(shape).background(color).clickable { if (controller?.currentMediaItem != null && !fresh) Ui.player = true else if (fresh) mix() else toggle() }) {
+    Box(Modifier.padding(16.dp, 8.dp).fillMaxWidth().height(if (Hub.songs.size == 1) 186.dp else 216.dp).clip(shape).background(color).clickable { if (controller?.currentMediaItem != null && !fresh) Ui.player = true else if (fresh) mix() else toggle() }) {
         Cover(t, Modifier.fillMaxSize(), 720, 0.dp)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to color.copy(alpha = .1f), .4f to color.copy(alpha = .55f), 1f to color)))
         Column(Modifier.align(Alignment.BottomStart).padding(18.dp, 16.dp)) {
@@ -139,7 +148,7 @@ import kotlinx.coroutines.withContext
             Text(t.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White).clickable { if (fresh) mix() else toggle() }.semantics { contentDescription = text(if (Now.playing) "Pauza" else "Pusti") }, Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(highlight(false)).clickable { if (fresh) mix() else toggle() }.semantics { contentDescription = text(if (Now.playing) "Pauza" else "Pusti") }, Alignment.Center) {
                     if (Now.loading) CircularProgressIndicator(Modifier.size(24.dp), color, strokeWidth = 2.5.dp) else Icon(if (Now.playing) Icons.Pause else Icons.Play, null, Modifier.size(28.dp), tint = color)
                 }
                 if (Now.duration > 0 && !fresh) {
@@ -188,8 +197,9 @@ import kotlinx.coroutines.withContext
         item {
             Top("Preuzimanja") {
                 if (done.isNotEmpty()) Tool(Icons.Checks, "Izaberi više") { Pick.begin() }
-                Tool(Icons.Add, "Dodaj link") { link = true }
+
             }
+            Button({ link = true }, Modifier.fillMaxWidth().padding(horizontal = 18.dp)) { Icon(Icons.Add, null); Text(text("Dodaj link")) }
             Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; Hub.prefs.edit().putBoolean("wifi", Hub.wifi).apply(); Downloads.kick() }
         }
         if (active.isNotEmpty()) item {
@@ -276,13 +286,13 @@ import kotlinx.coroutines.withContext
             PlayButton(Modifier.size(48.dp))
         }
         val part = if (Now.duration > 0) (Now.position.toFloat() / Now.duration).coerceIn(0f, 1f) else 0f
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(part).height(3.dp).background(Color.White.copy(alpha = .75f)))
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(part).height(3.dp).background(highlight(false)))
     } }
 }
 /** The heart of the current track. Loving something from the internet also saves it. */
 @Composable fun Loved(t: Track, modifier: Modifier = Modifier) {
     val on = t.uri in Hub.hearts
-    Tool(if (on) Icons.Heart else Icons.HeartEmpty, if (on) "Ukloni iz omiljenog" else "Dodaj u omiljeno", modifier, tint = Color.White) { if (Hub.songs.none { it.uri == t.uri }) { Hub.add(listOf(t)); keep(t) }; Hub.heart(t.uri) }
+    Tool(if (on) Icons.Heart else Icons.HeartEmpty, if (on) "Ukloni iz omiljenog" else "Dodaj u omiljeno", modifier, tint = if (on) highlight(false) else Color.White) { if (Hub.songs.none { it.uri == t.uri }) { Hub.add(listOf(t)); keep(t) }; Hub.heart(t.uri) }
 }
 /** Shows a spinner while an online stream is being prepared, so a tap never looks ignored. */
 @Composable fun Main.PlayButton(modifier: Modifier, filled: Boolean = false) {
@@ -301,6 +311,7 @@ import kotlinx.coroutines.withContext
         FilledTonalButton({ Ui.drive = false }, Modifier.heightIn(min = 60.dp)) { Icon(Icons.Close, null); Spacer(Modifier.width(8.dp)); Text(text("Izađi iz režima vožnje")) }
         Cover(t, Modifier.weight(1f, false).padding(20.dp).aspectRatio(1f), 640, 28.dp)
         Text(t.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (Now.duration > 0) LinearProgressIndicator({ (Now.position.toFloat() / Now.duration.coerceAtLeast(1)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 10.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
             FilledTonalIconButton({ controller?.seekToPrevious() }, Modifier.size(88.dp)) { Icon(Icons.Previous, text("Prethodna"), Modifier.size(44.dp)) }
             PlayButton(Modifier.size(112.dp), true)

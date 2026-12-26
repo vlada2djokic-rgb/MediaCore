@@ -11,6 +11,8 @@ private val moods = LruCache<String, Int>(300)
 
 /** The color of a cover, dark enough for white text. Falls back to the color of the placeholder. */
 @Composable fun mood(t: Track): Color {
+    if (!Hub.dynamic) return Color(0xff29292e)
+    if (t == Hub.demo) return Color(0xff493657)
     val key = Images.key(t)
     val found by produceState(moods.get(key), key) {
         value = moods.get(key) ?: withContext(Dispatchers.IO) {

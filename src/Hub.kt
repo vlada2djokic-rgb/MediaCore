@@ -68,6 +68,9 @@ object Hub {
     val mix get() = lists[activeList].orEmpty()
 
     var english by mutableStateOf(false)
+    var palette by mutableIntStateOf(0)
+    var dynamic by mutableStateOf(true)
+    var privateMode by mutableStateOf(false)
     var dark by mutableStateOf(false)
     /** "dark", "light" or "auto", which follows the phone. */
     var look by mutableStateOf("dark")
@@ -89,6 +92,10 @@ object Hub {
         if (started) return
         started = true
         app = context.applicationContext
+        palette = prefs.getInt("palette", 0).coerceIn(0, 4)
+        dynamic = prefs.getBoolean("dynamic", true)
+        privateMode = prefs.getBoolean("private", false)
+        Rules.load()
         english = prefs.getBoolean("english", false)
         dark = prefs.getBoolean("dark", false)
         look = prefs.getString("look", "dark")!!

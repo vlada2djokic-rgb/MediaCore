@@ -34,6 +34,15 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
 
     private fun count() {
         val now = SystemClock.elapsedRealtime()
+        if (Hub.privateMode) {
+            previous = 0
+            pending = 0
+            spent = 0
+            if (lastId != player.currentMediaItem?.mediaId.orEmpty()) counted = false
+            lastId = player.currentMediaItem?.mediaId.orEmpty()
+            look()
+            return
+        }
         if (previous > 0) { val step = (now - previous).coerceIn(0, 1500); pending += step; spent += step }
         val id = player.currentMediaItem?.mediaId.orEmpty()
         val listened = !counted && lastId.isNotEmpty() && spent >= 10_000
@@ -48,6 +57,7 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
                     if (spent < 5000 || length <= 0) tags else tags.copy(at = resumeAt(spot, length), length = length)
                 }
                 Hub.elapsed += add
+                Daily.add(add)
                 prefs.edit().putLong("elapsed", Hub.elapsed).apply()
                 if (listened) counted = true
                 pending = 0

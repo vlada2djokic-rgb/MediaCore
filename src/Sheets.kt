@@ -11,6 +11,11 @@ import androidx.compose.ui.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
@@ -42,6 +47,7 @@ import java.io.File
                     val loved = t.uri in Hub.hearts
                     if (saved) Line(if (loved) Icons.Heart else Icons.HeartEmpty, if (loved) "Ukloni iz omiljenog" else "Dodaj u omiljeno") { Hub.heart(t.uri); close() }
                     Line(Icons.Library, "Dodaj u plejlistu") { lists = true }
+                    Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { name -> Line(Icons.Note, name, text("Izvođač")) { close(); Ui.artist = name } }
                     if (saved && t != Hub.demo) Line(Icons.Edit, "Uredi podatke") { close(); Ui.edit = t }
                     if (!saved) Line(Icons.Add, "Dodaj u biblioteku") { Hub.add(listOf(t)); keep(t); Hub.say("Dodato u biblioteku"); close() }
                     if (t.online) { Line(Icons.Download, "Preuzmi") { close(); Ui.source = entry(t) }; Line(Icons.Share, "Podeli link") { shareLink(t.uri); close() } }
@@ -141,6 +147,8 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
     fun flag(key: String, value: Boolean) = Hub.prefs.edit().putBoolean(key, value).apply()
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Group("Izgled")
+        PalettePicker()
+        Line(Icons.Note, label("Boje omota", "Cover colors"), trailing = { Switch(Hub.dynamic, null) }) { Hub.dynamic = !Hub.dynamic; flag("dynamic", Hub.dynamic) }
         Chips(Modifier.padding(vertical = 4.dp)) { listOf("dark" to "Tamna", "light" to "Svetla", "auto" to "Kao na telefonu").forEach { (key, name) -> Chip(name, Hub.look == key) { Hub.look = key; Hub.prefs.edit().putString("look", key).apply() } } }
         if (Hub.look != "light") Line(Icons.Settings, "Crna pozadina", "Štedi bateriju na OLED ekranima", trailing = { Switch(Hub.dark, null) }) { Hub.dark = !Hub.dark; flag("dark", Hub.dark) }
         Line(Icons.Lyrics, "English", trailing = { Switch(Hub.english, null) }) { Hub.english = !Hub.english; flag("english", Hub.english) }
@@ -151,6 +159,7 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Line(Icons.Next, "Preskoči sponzorisane delove", "I delove bez muzike na YouTube-u, prema servisu SponsorBlock", trailing = { Switch(Skips.on, null) }) { Skips.on = !Skips.on; flag("skip", Skips.on) }
         Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; flag("wifi", Hub.wifi); Downloads.kick() }
         Group("Podaci")
+        Line(Icons.History, label("Privatno slušanje", "Private listening"), label("Pauziraj istoriju slušanja, poziciju i statistiku", "Pause listening history, positions and statistics"), trailing = { Switch(Hub.privateMode, null) }) { Hub.privateMode = !Hub.privateMode; flag("private", Hub.privateMode) }
         Line(Icons.Folder, "Rezervna kopija", "Čuva liste i veze do fajlova, ne i muziku") { createBackup(); close() }
         Line(Icons.Queue, "Uvezi sa Spotify-ja", "Tvoje plejliste, bez naloga i reklama") { close(); Ui.spotify = true }
         Line(Icons.Retry, "Vrati iz kopije", "Postojeće stavke ostaju") { pickBackup(); close() }
@@ -193,13 +202,25 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
                     Chip(s) { apply(List(bands) { j -> val x = j.toFloat() / (bands - 1).coerceAtLeast(1); when (i) { 1 -> 600f * (1 - 3 * x).coerceAtLeast(0f); 2 -> 900f * kotlin.math.abs(x - .5f) - 80; 3 -> 450f - 1100f * kotlin.math.abs(x - .6f); 4 -> 300f - 300f * x; 5 -> 200f - 150f * kotlin.math.sin(x * 3.14f); else -> 0f } }) }
                 }
             }
-            levels.forEachIndexed { i, v ->
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(16.dp, 12.dp)) {
+              levels.forEachIndexed { i, v ->
                 val hz = remember(e, i) { runCatching { e!!.getCenterFreq(i.toShort()) / 1000 }.getOrDefault(0) }
-                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (hz >= 1000) "%.1f kHz".format(hz / 1000f) else "$hz Hz", Modifier.width(70.dp), style = MaterialTheme.typography.labelMedium)
-                    Slider(v.coerceIn(range), { x -> apply(levels.toMutableList().apply { set(i, x) }, false) }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { apply(levels) })
-                    Text("%+.0f dB".format(v / 100), Modifier.width(56.dp).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
+                val freq = if (hz >= 1000) "%.1f kHz".format(hz / 1000f) else "$hz Hz"
+                Column(Modifier.width(66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("%+.0f dB".format(v / 100), color = accent, style = MaterialTheme.typography.labelMedium)
+                    Slider(v.coerceIn(range), { x -> apply(levels.toMutableList().apply { set(i, x) }, false) },
+                        Modifier.size(52.dp, 190.dp).semantics { contentDescription = freq }
+                            .graphicsLayer { rotationZ = -90f }
+                            .layout { measurable, constraints ->
+                                val child = measurable.measure(Constraints.fixed(constraints.maxHeight, constraints.maxWidth))
+                                layout(child.height, child.width) {
+                                    child.place((child.height - child.width) / 2, (child.width - child.height) / 2)
+                                }
+                            },
+                        valueRange = range, onValueChangeFinished = { apply(levels) })
+                    Text(freq, style = MaterialTheme.typography.labelMedium)
                 }
+              }
             }
         }
     }

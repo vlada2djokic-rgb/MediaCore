@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val tabs = listOf("Sve", "Plejliste", "Video", "Preuzeto")
+private val tabs = listOf("Sve", "Plejliste", "Pametne", "Video", "Preuzeto")
 private val others = listOf("Započeto", "Istorija", "Najslušanije", "Novo", "Zaboravljeno", "Duplikati", "Statistika")
 /** Lists that keep their own order. */
 private val sorted = tabs - "Plejliste"
@@ -37,10 +37,12 @@ private val sorted = tabs - "Plejliste"
     var adding by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val category = Ui.category
+    val special = category == "Plejliste" || category == "Pametne"
     val songs = Hub.songs.toList()
     // Filtering runs in the background, so typing stays smooth with 20,000 tracks.
-    val list by produceState<List<Track>?>(null, songs, category, query, order) {
-        val info = Hub.info.toMap()
+    val info = Hub.info.toMap()
+    val list by produceState<List<Track>?>(null, songs, category, query, order, info) {
+        if (special) { value = emptyList(); return@produceState }
         value = withContext(Dispatchers.Default) {
             val base = when (category) {
                 "Sve", "Plejliste" -> songs
@@ -59,12 +61,12 @@ private val sorted = tabs - "Plejliste"
     }
     val shown = list
     BackHandler(searching) { searching = false; query = "" }
-    PickTracks(if (category == "Plejliste") emptyList() else shown.orEmpty()) { Column(Modifier.fillMaxSize()) {
-        Top("Biblioteka") {
-            if (category != "Plejliste") Tool(if (searching) Icons.Close else Icons.Search, if (searching) "Zatvori pretragu" else "Pretraži biblioteku") { searching = !searching; query = "" }
+    PickTracks(if (special) emptyList() else shown.orEmpty()) { Column(Modifier.fillMaxSize()) {
+        Top(if (category == "Statistika") category else "Biblioteka") {
+            if (!special) Tool(if (searching) Icons.Close else Icons.Search, if (searching) "Zatvori pretragu" else "Pretraži biblioteku") { searching = !searching; query = "" }
             Tool(Icons.Add, "Dodaj") { adding = true }
         }
-        if (searching && category != "Plejliste") Field(query, { query = it }, "Pretraži biblioteku", Modifier.padding(16.dp, 4.dp))
+        if (searching && !special) Field(query, { query = it }, "Pretraži biblioteku", Modifier.padding(16.dp, 4.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
             tabs.forEach { n -> Tab(n, n == category) { Ui.category = n } }
             var more by remember { mutableStateOf(false) }
@@ -73,17 +75,19 @@ private val sorted = tabs - "Plejliste"
                 DropdownMenu(more, { more = false }) { others.forEach { o -> DropdownMenuItem({ Text(text(o)) }, { Ui.category = o; more = false }, trailingIcon = { if (o == category) Icon(Icons.Check, null) }) } }
             }
         }
-        if (category == "Plejliste") Lists { naming = true }
+        if (category == "Pametne") SmartLists()
+        else if (category == "Plejliste") Lists { naming = true }
         else key(category) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
                 if (category == "Statistika") item {
-                    val minutes = Hub.elapsed / 60000
                     Column(Modifier.padding(16.dp, 10.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(20.dp)) {
+                        ListeningChart()
                         Hint("Slušanje na uređaju")
-                        Text("${minutes / 60} h ${minutes % 60} min", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(listeningTime(Hub.elapsed), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Hint("${amount(songs.size, "stavka", "stavke", "stavki")}, ${text("omiljeno")}: ${Hub.hearts.size}")
                     }
                 }
+                if (category == "Statistika") item { TopArtists(songs, info) }
                 if (!shown.isNullOrEmpty()) item {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         val count = amount(shown.size, "stavka", "stavke", "stavki")

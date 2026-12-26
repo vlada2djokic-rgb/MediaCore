@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -91,24 +93,33 @@ import kotlinx.coroutines.*
     val picture = Images.key(t)
     val bitmap by produceState(Images.cached(picture, 720), picture) { value = Images.cached(picture, 720) ?: if (video) null else withContext(Dispatchers.IO) { Images.of(t, 720) } }
     val color = mood(t)
-    val low = if (Hub.dark) Color.Black else lerp(color, Color.Black, .62f)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(color, Color.White, .07f), .5f to if (Hub.dark) Color.Black else lerp(color, Color.Black, .25f), 1f to low))) {
+    val low = if (Hub.dark) Color.Black else Color(0xff101113)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to lerp(color, Color.White, .07f), .5f to if (Hub.dark) Color.Black else lerp(color, Color(0xff26141b), .55f), 1f to low))) {
         val wide = maxWidth > maxHeight && maxWidth > 560.dp
         // On a low screen the cover is more useful than the lyrics.
-        val roomy = maxHeight > 620.dp
+        val roomy = maxHeight > 710.dp
         val art: @Composable (Modifier) -> Unit = { m ->
             if (video) Box(m.aspectRatio(Now.ratio.coerceIn(.75f, 2.4f)).background(Color.Black)) { Screen { toggle() } }
             else {
                 // A wide picture, as on YouTube, is shown whole.
                 val shape = bitmap?.let { it.width.toFloat() / it.height }?.takeIf { it > 1.2f }?.coerceAtMost(2f) ?: 1f
-                Picture(bitmap, t.title, Icons.Note, m.aspectRatio(shape).shadow(24.dp, RoundedCornerShape(24.dp)), 24.dp)
+                Picture(bitmap, t.title, Icons.Note, m.aspectRatio(shape).pointerInput(t.uri) {
+                    var distance = 0f
+                    detectHorizontalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
+                        if (distance < -70.dp.toPx()) controller?.seekToNextMediaItem()
+                        if (distance > 70.dp.toPx()) controller?.seekToPrevious()
+                    }) { change, dx -> change.consume(); distance += dx }
+                }.shadow(24.dp, RoundedCornerShape(24.dp)), 24.dp)
             }
         }
         val head: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).pointerInput(Unit) { var y = 0f; detectVerticalDragGestures({ y = 0f }, { if (y > 80.dp.toPx()) Ui.player = false }) { _, d -> y += d } }, verticalAlignment = Alignment.CenterVertically) {
                 Tool(Icons.Down, "Zatvori plejer") { Ui.player = false }
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (Now.from.isNotEmpty() && !video) {
+                    if ((Now.from.isEmpty() || Hub.privateMode) && !video) {
+                        Text(if (Hub.privateMode) label("PRIVATNO", "PRIVATE") else text("Sada svira").uppercase(),
+                            letterSpacing = 1.8.sp, style = MaterialTheme.typography.labelMedium, color = soft)
+                    } else if (!video) {
                         Text(text("Pušta se sa plejliste"), style = MaterialTheme.typography.bodySmall, color = soft, maxLines = 1)
                         Text(text(Now.from), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -122,11 +133,12 @@ import kotlinx.coroutines.*
                 Row(Modifier.padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(Hub.info[t.uri]?.line?.takeIf { it.isNotBlank() } ?: text(t.type), color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        val artist = Hub.info[t.uri]?.artist.orEmpty()
+                        Text(Hub.info[t.uri]?.line?.takeIf { it.isNotBlank() } ?: text(t.type), Modifier.clickable(enabled = artist.isNotBlank()) { Ui.artist = artist }, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                     }
                     Loved(t)
                 }
-                Box(Modifier.padding(14.dp, 8.dp, 14.dp, 0.dp)) { Seek() }
+                Box(Modifier.padding(14.dp, 14.dp, 14.dp, 8.dp)) { Seek() }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Switchable(Icons.Shuffle, "Nasumično", Now.shuffle) { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
                     Big(Icons.Previous, "Prethodna") { controller?.seekToPrevious() }
@@ -150,7 +162,7 @@ import kotlinx.coroutines.*
             Column(Modifier.weight(1.1f).verticalScroll(rememberScrollState())) { head(); controls() }
         } else Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             head()
-            Box(Modifier.weight(1f).fillMaxWidth().padding(if (video) 0.dp else 24.dp, 14.dp), Alignment.Center) { art(Modifier) }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(if (video) 0.dp else 21.dp, 12.dp), Alignment.Center) { art(Modifier) }
             controls()
             Spacer(Modifier.height(10.dp))
         }
@@ -164,7 +176,7 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
 
 /** A round button that is filled while its function is on. */
 @Composable private fun Switchable(icon: ImageVector, name: String, on: Boolean, action: () -> Unit) {
-    IconButton(action, Modifier.background(if (on) Color.White.copy(alpha = .18f) else Color.Transparent, CircleShape)) { Icon(icon, text(name), tint = if (on) Color.White else soft) }
+    IconButton(action, Modifier.background(if (on) Color.White.copy(alpha = .18f) else Color.Transparent, CircleShape)) { Icon(icon, text(name), tint = if (on) accent else soft) }
 }
 @Composable private fun Big(icon: ImageVector, name: String, action: () -> Unit) = IconButton(action, Modifier.size(60.dp)) { Icon(icon, text(name), Modifier.size(42.dp), tint = Color.White) }
 
@@ -182,7 +194,7 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
         } else {
             val now = Lyrics.at(lines, Now.position)
             val from = if (now >= 0) now else lines.indexOfFirst { it.second.isNotBlank() }.coerceAtLeast(0)
-            Text(lines[from].second.ifBlank { "♪" }, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(lines[from].second.ifBlank { "♪" }, color = accent, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(lines.drop(from + 1).firstOrNull { it.second.isNotBlank() }?.second.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .55f))
         }
     }
@@ -194,9 +206,25 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
     val length = Now.duration
     val at = drag ?: if (length > 0) (Now.position.toFloat() / length).coerceIn(0f, 1f) else 0f
     Column {
-        Slider(at, { drag = it }, Modifier.height(32.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); controller?.seekTo(to); Now.position = to }; drag = null },
-            thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(if (drag != null) 20.dp else 14.dp).background(Color.White, CircleShape)) } },
-            track = { Box(Modifier.fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = .24f), CircleShape)) { Box(Modifier.fillMaxHeight().fillMaxWidth(at).background(Color.White, CircleShape)) } })
+        val lime = accent
+        val bars = remember(Now.id) {
+            val random = kotlin.random.Random(Now.id.hashCode())
+            List(76) { i -> .15f + (.25f + random.nextFloat() * .6f) * kotlin.math.abs(kotlin.math.cos(i * .12f)) }
+        }
+        Slider(at, { drag = it }, Modifier.height(44.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); controller?.seekTo(to); Now.position = to }; drag = null },
+            thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(if (drag != null) 16.dp else 0.dp).background(lime, CircleShape)) } },
+            track = {
+                Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+                    val step = size.width / bars.size
+                    bars.forEachIndexed { i, v ->
+                        val x = step * (i + .5f)
+                        val y = center.y * (if (length > 0) v else .08f)
+                        drawLine(if (x <= at * size.width) lime else Color.White.copy(.32f),
+                            androidx.compose.ui.geometry.Offset(x, center.y - y), androidx.compose.ui.geometry.Offset(x, center.y + y),
+                            step * .56f, androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                }
+            })
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween) {
             Text(clock((length * at).toLong().takeIf { length > 0 } ?: Now.position), style = MaterialTheme.typography.labelMedium, color = soft)
             Text(if (length > 0) clock(length) else "—", style = MaterialTheme.typography.labelMedium, color = soft)
@@ -231,6 +259,11 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
     val items = remember(version) { List(c.mediaItemCount) { c.getMediaItemAt(it) } }
     val current = remember(version, Now.id) { c.currentMediaItemIndex }
     Sheet(close, "Red") {
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(Now.track, Modifier.size(56.dp))
+            Text(Now.track.title, Modifier.weight(1f).padding(12.dp), color = accent, maxLines = 2)
+            PlayButton(Modifier.size(48.dp), true)
+        }
         LazyColumn(Modifier.heightIn(max = 480.dp), rememberLazyListState((current - 2).coerceAtLeast(0))) {
             itemsIndexed(items) { i, m ->
                 Row(Modifier.fillMaxWidth().clickable { if (i < c.mediaItemCount) { c.seekToDefaultPosition(i); c.play() } }.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,11 +326,15 @@ object Lyrics {
     Sheet(close, t.title) {
         if (asking) Row(Modifier.padding(20.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Hint("Tražim tekst…") }
         else if (words != null && lines.isEmpty()) Hint(if (missing) "Tekst nije pronađen. Možeš da uvezeš TXT ili LRC fajl." else "Još nema teksta. Uvezi TXT ili LRC fajl.", Modifier.padding(20.dp, 8.dp))
-        LazyColumn(Modifier.heightIn(max = 480.dp).padding(horizontal = 20.dp), list) {
+        LazyColumn(Modifier.weight(1f, false).heightIn(max = 440.dp).padding(horizontal = 20.dp), list) {
             itemsIndexed(lines) { i, (at, s) ->
                 Text(s, Modifier.fillMaxWidth().then(if (at >= 0) Modifier.clickable { controller?.seekTo(at) } else Modifier).padding(vertical = 5.dp),
-                    color = if (!timed || i == now) MaterialTheme.colorScheme.onSurface else muted, fontWeight = if (i == now) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyLarge)
+                    color = if (i == now) accent else if (!timed) MaterialTheme.colorScheme.onSurface else muted, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
             }
+        }
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            PlayButton(Modifier.size(46.dp), true)
+            Box(Modifier.weight(1f).padding(start = 8.dp)) { Seek() }
         }
         Row(Modifier.padding(horizontal = 12.dp)) {
             if (words != null && lines.isEmpty() && !asking) TextButton({ look() }) { Text(text("Potraži")) }
