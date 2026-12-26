@@ -1,6 +1,17 @@
-# MediaCore 2.1.0
+# MediaCore 2.2.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 17. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 18. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+
+## Novo u verziji 2.2
+
+U plejeru dodirni naziv režima ispod trake za premotavanje da ga promeniš. U Podešavanjima, u odeljku „Talas u plejeru“, možeš da izabereš režim direktno i podesiš 30 ili 60 FPS. Izbor se pamti na uređaju.
+
+- **Dynamic Wave** je početni režim. Oblik pesme pulsira uz jačinu zvuka i promene u frekvencijama.
+- **Spectrum** prikazuje frekvencije od niskih ka visokim.
+- **Mirror** preslikava spektar oko sredine trake.
+- **Statični talas** zadržava prikaz iz verzije 2.1.
+
+Početno ograničenje je 30 FPS. Analiza spektra koristi zvuk plejera bez mikrofona. Zaustavlja se na pauzi, kada plejer nije vidljiv i kada Android štedi bateriju. U režimu štednje prikazuje se statični talas. Kada isključiš štednju, vraća se tvoj izbor.
 
 ## Novo u verziji 2.1
 
@@ -23,7 +34,7 @@ Sve opcije su besplatne. Kod je razvijan na grani `Dizajn4MediaCore`.
 APK je u odeljku Releases.
 
 - **MediaCore-x.y.z.apk** je potpisan stalnim ključem. Od verzije 1.2.0 svako sledeće izdanje se instalira preko prethodnog i podaci ostaju. Starije verzije imaju drugi ključ, pa se prelazi jednom, po koracima ispod.
-- **MediaCore-x.y.z-test.apk** nastaje kad ključ nije podešen u repozitorijumu. Ima zaseban paket (rs.mediacore.mobile.test), pa se instalira pored postojeće aplikacije i ne vidi njene podatke. Prenesi ih kroz Podešavanja → Rezervna kopija i Vrati iz kopije. Foldere sa muzikom prvo ponovo dodaj, jer Android dozvolu daje posebno svakoj aplikaciji. Svako test izdanje ima drugi ključ, pa pre sledećeg ukloni prethodno.
+- **MediaCore-x.y.z-test.apk** nastaje kad ključ nije podešen u repozitorijumu. Ima zaseban paket (rs.mediacore.mobile.test), pa se instalira pored postojeće aplikacije i ne vidi njene podatke. Prenesi ih kroz Podešavanja → Rezervna kopija i Vrati iz kopije. Foldere sa muzikom prvo ponovo dodaj, jer Android dozvolu daje posebno svakoj aplikaciji. Testna izdanja sa istim potpisom mogu da se nadograde jedno preko drugog. Ako je potpis drugačiji, sačuvaj rezervnu kopiju pre uklanjanja stare testne verzije.
 
 ### Prelazak sa verzija pre 1.2.0
 

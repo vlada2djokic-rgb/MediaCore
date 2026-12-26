@@ -138,7 +138,7 @@ import kotlinx.coroutines.*
                     }
                     Loved(t)
                 }
-                Box(Modifier.padding(14.dp, 14.dp, 14.dp, 8.dp)) { Seek() }
+                Box(Modifier.padding(14.dp, 10.dp, 14.dp, 4.dp)) { Seek(front = sheet.isEmpty(), switch = true) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Switchable(Icons.Shuffle, "Nasumično", Now.shuffle) { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
                     Big(Icons.Previous, "Prethodna") { controller?.seekToPrevious() }
@@ -201,29 +201,24 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
 }
 /** The handle follows the finger and the player seeks once, on release. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun Main.Seek() {
-    var drag by remember { mutableStateOf<Float?>(null) }
+@Composable private fun Main.Seek(front: Boolean = true, switch: Boolean = false) {
+    val (saving, awake) = wavePower()
+    val shown = awake && front && Ui.player && !Ui.studio && Ui.artist.isEmpty() && Ui.options == null && Ui.source == null && Ui.official.isEmpty() && !Ui.drive
+    val mode = if (saving) WaveMode.STATIC else Hub.waveMode
+    var drag by remember(Now.id) { mutableStateOf<Float?>(null) }
     val length = Now.duration
     val at = drag ?: if (length > 0) (Now.position.toFloat() / length).coerceIn(0f, 1f) else 0f
     Column {
         val lime = accent
-        val bars = waveBars()
+        val bars = waveBars(shown && !saving)
         Slider(at, { drag = it }, Modifier.height(44.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); controller?.seekTo(to); Now.position = to }; drag = null },
             thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(if (drag != null) 16.dp else 0.dp).background(lime, CircleShape)) } },
             track = {
-                Canvas(Modifier.fillMaxWidth().height(40.dp)) {
-                    val step = size.width / bars.size
-                    bars.forEachIndexed { i, v ->
-                        val x = step * (i + .5f)
-                        val y = center.y * v.coerceAtLeast(.04f)
-                        drawLine(if (v < 0f) Color.White.copy(.18f) else if (length == 0L || x <= at * size.width) lime else Color.White.copy(.38f),
-                            androidx.compose.ui.geometry.Offset(x, center.y - y), androidx.compose.ui.geometry.Offset(x, center.y + y),
-                            step * .56f, androidx.compose.ui.graphics.StrokeCap.Round)
-                    }
-                }
+                WaveTrack(bars, at, length == 0L, mode, shown)
             })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(clock((length * at).toLong().takeIf { length > 0 } ?: Now.position), style = MaterialTheme.typography.labelMedium, color = soft)
+            if (switch) WaveSwitch(saving)
             Text(if (length > 0) clock(length) else "—", style = MaterialTheme.typography.labelMedium, color = soft)
         }
     }

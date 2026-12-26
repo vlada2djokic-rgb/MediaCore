@@ -68,6 +68,8 @@ object Hub {
     val mix get() = lists[activeList].orEmpty()
 
     var english by mutableStateOf(false)
+    var waveMode by mutableStateOf(WaveMode.DYNAMIC)
+    var waveFps by mutableIntStateOf(30)
     var palette by mutableIntStateOf(0)
     var dynamic by mutableStateOf(true)
     var privateMode by mutableStateOf(false)
@@ -93,6 +95,8 @@ object Hub {
         if (started) return
         started = true
         app = context.applicationContext
+        waveMode = WaveMode.saved(prefs.getString("waveMode", null))
+        waveFps = if (prefs.getInt("waveFps", 30) == 60) 60 else 30
         palette = prefs.getInt("palette", 0).coerceIn(0, 4)
         dynamic = prefs.getBoolean("dynamic", true)
         privateMode = prefs.getBoolean("private", false)

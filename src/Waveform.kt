@@ -81,6 +81,13 @@ class Envelope(val id: String, val durationMs: Long) {
 class MeteredSink(delegate: AudioSink) : ForwardingAudioSink(delegate) {
     private var pcm: Format? = null
     private var offset = 0L
+    private var retry = false
+
+    override fun flush() {
+        retry = false
+        PcmWindow.listening.get()?.clear()
+        super.flush()
+    }
     override fun configure(format: Format, bufferSize: Int, channels: IntArray?) {
         super.configure(format, bufferSize, channels)
         pcm = format.takeIf { it.pcmEncoding == C.ENCODING_PCM_16BIT && it.sampleMimeType == "audio/raw" }
@@ -92,10 +99,14 @@ class MeteredSink(delegate: AudioSink) : ForwardingAudioSink(delegate) {
     override fun handleBuffer(buffer: ByteBuffer, timeUs: Long, count: Int): Boolean {
         val f = pcm
         val active = Waves.active
-        if (f != null && active != null && !active.complete && buffer.hasRemaining()) {
-            active.accept(buffer, timeUs - offset, f.sampleRate, f.channelCount)
+        // Media3 may retry the unconsumed part of a buffer. Capture each block only once.
+        if (f != null && !retry && buffer.hasRemaining()) {
+            if (active != null && !active.complete) active.accept(buffer, timeUs - offset, f.sampleRate, f.channelCount)
+            PcmWindow.listening.get()?.push(buffer, timeUs - offset, f.sampleRate, f.channelCount)
         }
-        return super.handleBuffer(buffer, timeUs, count)
+        val consumed = super.handleBuffer(buffer, timeUs, count)
+        retry = !consumed
+        return consumed
     }
 }
 
@@ -130,13 +141,13 @@ object Waves {
     }
 }
 
-@Composable fun Main.waveBars(): FloatArray {
+@Composable fun Main.waveBars(allowScan: Boolean): FloatArray {
     val t = Now.track
     val duration = Now.duration
     val wave = Waves.active?.takeIf { it.id == t.uri && (it.durationMs == duration || it.durationMs == 0L) }
     var loaded by remember(wave) { mutableStateOf(false) }
-    LaunchedEffect(wave, screenVisible) {
-        if (wave != null && screenVisible && !wave.scanning) {
+    LaunchedEffect(wave, allowScan) {
+        if (wave != null && allowScan && !wave.scanning) {
             wave.scanning = true
             try { Waves.fill(t, wave); loaded = true } finally { wave.scanning = false }
         }

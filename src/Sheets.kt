@@ -152,6 +152,8 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Chips(Modifier.padding(vertical = 4.dp)) { listOf("dark" to "Tamna", "light" to "Svetla", "auto" to "Kao na telefonu").forEach { (key, name) -> Chip(name, Hub.look == key) { Hub.look = key; Hub.prefs.edit().putString("look", key).apply() } } }
         if (Hub.look != "light") Line(Icons.Settings, "Crna pozadina", "Štedi bateriju na OLED ekranima", trailing = { Switch(Hub.dark, null) }) { Hub.dark = !Hub.dark; flag("dark", Hub.dark) }
         Line(Icons.Lyrics, "English", trailing = { Switch(Hub.english, null) }) { Hub.english = !Hub.english; flag("english", Hub.english) }
+        Group(label("Talas u plejeru", "Player waveform"))
+        WaveOptions()
         Group("Zvuk i reprodukcija")
         Line(Icons.Equalizer, "Ekvilajzer") { close(); Ui.studio = true }
         LevelLine()
