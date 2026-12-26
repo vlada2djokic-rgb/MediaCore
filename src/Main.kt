@@ -64,6 +64,12 @@ object Now {
     var item by mutableStateOf<MediaItem?>(null)
     var playing by mutableStateOf(false)
     var loading by mutableStateOf(false)
+    var buffering by mutableStateOf(false)
+    var buffered by mutableLongStateOf(0L)
+    fun readProgress(c: MediaController) {
+        position = c.currentPosition.coerceAtLeast(0)
+        buffered = if (c.currentMediaItem.isSongStream() && !c.isCurrentMediaItemLive) c.bufferedPosition else 0
+    }
     var position by mutableLongStateOf(0L)
     var duration by mutableLongStateOf(0L)
     var shuffle by mutableStateOf(false)
@@ -184,7 +190,8 @@ class Main : ComponentActivity() {
             Now.loading = c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
             Now.shuffle = c.shuffleModeEnabled; Now.repeat = c.repeatMode; Now.speed = c.playbackParameters.speed
             Now.duration = c.duration.coerceAtLeast(0)
-            Now.position = c.currentPosition.coerceAtLeast(0)
+            Now.buffering = c.isLoading
+            Now.readProgress(c)
         }
         c.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = sync()
@@ -221,6 +228,7 @@ class Main : ComponentActivity() {
         val part = queue.ifEmpty { listOf(t) }.drop(from).take(300)
         c.setMediaItems(part.map { it.item() }, at - from, offset)
         c.prepare(); c.play()
+        Now.buffered = 0
         Now.id = t.uri
         Now.from = if (Ui.page == 3 && !Ui.player && queue.size > 1) (if (Ui.list == Ui.HEARTS) "Omiljeno" else Ui.list) else ""
         if (t.video) Ui.player = true
@@ -305,10 +313,14 @@ class Main : ComponentActivity() {
                 if (bar.showSnackbar(text(n.text), n.action?.let { text(it) }, duration = if (n.action != null) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) n.run()
             }
         }
-        LaunchedEffect(controller, Now.playing, screenVisible, Ui.player) {
+        LaunchedEffect(controller, Now.playing, Now.buffering, screenVisible, Ui.player) {
             if (!screenVisible) return@LaunchedEffect
             val c = controller ?: return@LaunchedEffect
-            while (true) { Now.position = c.currentPosition.coerceAtLeast(0); if (!Now.playing) break; delay(if (Ui.player) 350L else 1000L) }
+            while (true) {
+                Now.readProgress(c)
+                if (!Now.playing && !(Ui.player && Now.buffering)) break
+                delay(if (Ui.player) 350L else 1000L)
+            }
         }
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current

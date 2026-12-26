@@ -1,6 +1,14 @@
-# MediaCore 2.2.0
+# MediaCore 2.2.1-test
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 18. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 19. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+
+## Bafer za onlajn pesme
+
+Na Wi-Fi vezi bez ograničenja plejer pokušava da učita 180 sekundi unapred. Na mobilnoj mreži i tarifiranim vezama cilj je 90 sekundi. Za pokretanje je dovoljno 2,5 sekundi zvuka, a posle pražnjenja bafera plejer čeka 8 sekundi. Kada ima dovoljno zvuka, priprema oko 15 sekundi sledeće onlajn pesme u redu. Količina zavisi od izvora, veličine segmenata, raspoložive memorije i veze. Radio uživo, video, podkasti i lokalni fajlovi zadržavaju standardno baferovanje.
+
+Na talasu boja teme označava odsvirani deo, svetlosiva učitani deo ispred trenutne pozicije, a tamnosiva deo koji tek treba učitati. Prikaz prati bafer trenutne pesme u plejeru.
+
+Plejer čuva do 500 MB audio-podataka u kešu aplikacije. Najduže nekorišćeni delovi se prvi uklanjaju. Privatno slušanje isključuje upis audio-podataka u keš. Android može da oslobodi keš kada mu zatreba prostor. Za pouzdano slušanje bez interneta koristi Preuzimanja.
 
 ## Novo u verziji 2.2
 

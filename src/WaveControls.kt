@@ -189,11 +189,11 @@ private class Pulse {
     Canvas(Modifier.fillMaxWidth().height(44.dp)) {
         // Observe only from the draw pass: no recomposition or layout per animation frame.
         pulse.tick
-        drawWave(bars, pulse, at, live, mode, lime)
+        drawWave(bars, pulse, at, live, mode, lime, SongBuffer.fraction(Now.position, Now.buffered, Now.duration))
     }
 }
 
-private fun DrawScope.drawWave(bars: FloatArray, pulse: Pulse, at: Float, live: Boolean, mode: WaveMode, lime: Color) {
+private fun DrawScope.drawWave(bars: FloatArray, pulse: Pulse, at: Float, live: Boolean, mode: WaveMode, lime: Color, buffered: Float) {
     val blend = pulse.blend
     val bands = pulse.bands
     val upright = mode == WaveMode.SPECTRUM
@@ -222,8 +222,9 @@ private fun DrawScope.drawWave(bars: FloatArray, pulse: Pulse, at: Float, live: 
         }.coerceIn(.035f, 1f)
         val played = live || x <= at * size.width
         val ink = when {
-            stored < 0f && blend == 0f -> Color.White.copy(.2f)
-            played -> lime
+            played && (!live || stored >= 0f || blend > 0f) -> lime
+            x <= buffered * size.width -> Color.White.copy(.68f)
+            buffered > 0f || (stored < 0f && blend == 0f) -> Color.White.copy(.19f)
             else -> Color.White.copy(.4f)
         }
         val y = room * height

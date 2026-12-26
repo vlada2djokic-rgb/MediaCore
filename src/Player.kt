@@ -211,7 +211,7 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
     Column {
         val lime = accent
         val bars = waveBars(shown && !saving)
-        Slider(at, { drag = it }, Modifier.height(44.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); controller?.seekTo(to); Now.position = to }; drag = null },
+        Slider(at, { drag = it }, Modifier.height(44.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); Now.buffered = 0; controller?.seekTo(to); Now.position = to }; drag = null },
             thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(if (drag != null) 16.dp else 0.dp).background(lime, CircleShape)) } },
             track = {
                 WaveTrack(bars, at, length == 0L, mode, shown)

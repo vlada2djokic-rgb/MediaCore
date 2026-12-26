@@ -15,7 +15,6 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.*
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -46,6 +45,7 @@ object SleepTimer {
 
 @OptIn(UnstableApi::class)
 class Playback : MediaLibraryService() {
+    private lateinit var networkState: AudioNetwork
     private lateinit var transitions: Transitions
     private lateinit var session: MediaLibrarySession
     val store by lazy { getSharedPreferences("library", 0) }
@@ -125,8 +125,12 @@ class Playback : MediaLibraryService() {
         Hub.start(this)
         val http = DefaultHttpDataSource.Factory().setUserAgent(Pipes.USER_AGENT).setConnectTimeoutMs(12000).setReadTimeoutMs(15000)
         val sources = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), Streams)
+        networkState = AudioNetwork(this)
+        val buffers = SongLoadControl(networkState)
         val leveler = Leveler()
-        val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler, waveform = true)).setMediaSourceFactory(DefaultMediaSourceFactory(sources))
+        val media = SongSources(sources)
+        val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler, waveform = true))
+            .setMediaSourceFactory(media).setLoadControl(buffers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             // Only a network source needs a Wi-Fi lock.
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
@@ -135,9 +139,11 @@ class Playback : MediaLibraryService() {
             private var tries = 0
             override fun onAudioSessionIdChanged(id: Int) = bindEq(id)
             override fun onEvents(player: Player, events: Player.Events) {
+                buffers.updateQueue(player as ExoPlayer)
                 Waves.select(player.currentMediaItem?.mediaId.orEmpty(), if (player.isCurrentMediaItemLive) 0L else player.duration)
             }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                media.currentUri = item?.localConfiguration?.uri
                 val local = item?.localConfiguration?.uri?.scheme in listOf("file", "content", "android.resource")
                 player.setWakeMode(if (local || item == null) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
                 if (item?.mediaId != refused) { refused = ""; tries = 0 }
@@ -175,6 +181,7 @@ class Playback : MediaLibraryService() {
         SleepTimer.clear()
         SleepTimer.player = null
         transitions.finish()
+        networkState.close()
         Waves.active = null
         runCatching { eq?.release() }
         eq = null
