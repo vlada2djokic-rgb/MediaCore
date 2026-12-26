@@ -1,4 +1,4 @@
-# MediaCore 2.2.1-test
+# MediaCore 2.2.1
 
 Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 19. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
