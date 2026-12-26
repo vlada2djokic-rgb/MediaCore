@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
@@ -162,16 +163,16 @@ class FollowJob : JobService() {
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Title("Novo od onih koje pratiš", Modifier.weight(1f))
-            TextButton({ Follows.clear() }) { Text(text("Skloni")) }
+            TextButton({ Follows.clear() }) { Text(text("Skloni"), color = muted) }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(fresh, key = { it.url }) { e ->
-                Column(Modifier.width(160.dp).clip(RoundedCornerShape(14.dp)).clickable {
+                Column(Modifier.width(236.dp).clickable {
                     if (e.kind == "Podcast") { remember(e); start(Track(e.url, e.title, e.kind)) } else playOnline(e, false)
                     Follows.clear(e.url)
                 }) {
-                    Remote(e.image, e.title, Modifier.size(160.dp, 90.dp), corner = 14.dp)
-                    Text(e.title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Remote(e.image, e.title, Modifier.size(236.dp, 132.dp), 480, 14.dp)
+                    Text(e.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     Text(e.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
                 }
             }

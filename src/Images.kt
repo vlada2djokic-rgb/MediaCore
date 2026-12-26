@@ -15,12 +15,19 @@ object Images {
     private val memory = object : LruCache<String, Bitmap>(24 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 }
     private val none = LruCache<String, Boolean>(500)
 
+    fun key(track: Track) = Hub.info[track.uri]?.image.orEmpty().ifEmpty { track.uri }
+    /** The cover of a track: its own picture or the one inside the file. Call from a background thread. */
+    fun of(track: Track, size: Int): Bitmap? = Hub.info[track.uri]?.image.orEmpty().let { image ->
+        (if (image.isNotEmpty()) load(image, size) else null) ?: if (track.uri.startsWith("content:") || track.uri.startsWith("file:")) embedded(track, size) else null
+    }
+
     fun cached(key: String, size: Int): Bitmap? = memory.get("$size $key")
 
     /** Loads a picture from an https or file address. Call from a background thread. */
     fun load(address: String, size: Int): Bitmap? = once(address, size) {
         val data = when {
-            address.startsWith("https://") -> download(address)
+            // The search gives small covers. The same address with other numbers gives a sharp one.
+            address.startsWith("https://") -> larger(address, size)?.let { runCatching { download(it) }.getOrNull() } ?: download(address)
             address.startsWith("file:") -> File(Uri.parse(address).path!!).takeIf { it.length() in 1..8_000_000 }?.readBytes()
             else -> null
         }
@@ -37,6 +44,7 @@ object Images {
         } finally { m.release() }
     }
 
+    private fun larger(address: String, size: Int) = if (size > 200) Regex("=w\\d+-h\\d+").replace(address, "=w720-h720").takeIf { it != address } else null
     private fun once(name: String, size: Int, read: () -> Bitmap?): Bitmap? {
         val key = "$size $name"
         memory.get(key)?.let { return it }

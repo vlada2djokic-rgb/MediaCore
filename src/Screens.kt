@@ -2,6 +2,9 @@ package rs.mediacore.alpha
 
 import android.net.Uri
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,7 +16,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,20 +32,30 @@ import kotlinx.coroutines.withContext
         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.clip(RoundedCornerShape(10.dp))) { Cover(t, Modifier.size(52.dp)); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(52.dp)); PickMark(t.uri) }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) violet else MaterialTheme.colorScheme.onSurface, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
+            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) accent else MaterialTheme.colorScheme.onSurface, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             // The same item can be saved in several formats, so a download also shows which one it is.
             val format = if (t.downloaded) Downloads.jobs.firstOrNull { it.uri == t.uri }?.label else null
-            Text(listOfNotNull(format, Hub.info[t.uri]?.line?.takeIf { it.isNotBlank() } ?: text(if (t.online) "Internet" else t.type)).joinToString(" • "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (t.downloaded) Icon(Icons.Check, text("Preuzeto"), Modifier.padding(end = 4.dp).size(14.dp), tint = Color(0xff2fa37f))
+                Text(listOfNotNull(format, Hub.info[t.uri]?.line?.takeIf { it.isNotBlank() } ?: text(if (t.online) "Internet" else t.type)).joinToString(" • "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
         }
-        if (t.uri in Hub.hearts) Icon(Icons.Heart, text("Omiljeno"), Modifier.size(16.dp), tint = violet)
+        if (t.uri in Hub.hearts) Icon(Icons.Heart, text("Omiljeno"), Modifier.size(16.dp), tint = love)
         if (!Pick.active) Tool(Icons.More, "Opcije", tint = muted) { Ui.options = t }
     }
 }
 
-@Composable private fun Header(title: String, action: String? = null, run: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+@Composable fun Header(title: String, action: String? = null, run: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 4.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Title(title, Modifier.weight(1f))
-        if (action != null) TextButton(run) { Text(text(action)) }
+        if (action != null) TextButton(run) { Text(text(action), color = muted) }
+    }
+}
+/** The name of a screen with its actions. */
+@Composable fun Top(title: String, actions: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 4.dp).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text(title), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        actions()
     }
 }
 
@@ -50,146 +65,99 @@ import kotlinx.coroutines.withContext
     val songs = Hub.songs.toList()
     // Sorting thousands of tracks on every progress tick would drop frames.
     val recent by remember { derivedStateOf { smart("Istorija", Hub.songs, Hub.info, Hub.hearts).take(12) } }
+    val begun by remember { derivedStateOf { Hub.songs.count { (Hub.info[it.uri]?.at ?: 0) > 0 } } }
     val picks = remember(songs.size, Hub.hearts) { smart("Za tebe", songs, Hub.info, Hub.hearts).take(20) }
-    PickTracks(picks) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+    PickTracks(picks) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Media", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Core", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = violet)
+            Row(Modifier.padding(start = 20.dp, end = 6.dp, top = 4.dp).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Media", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Core", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = accent)
                 Tool(Icons.Car, "Vožnja") { Ui.drive = true }
                 Tool(Icons.Settings, "Podešavanja") { Ui.settings = true }
             }
         }
         Hub.release?.let { r ->
             item {
-                Card(Modifier.padding(16.dp, 8.dp).fillMaxWidth()) {
+                Column(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))) {
                     Text(text("Dostupno je novo izdanje") + " ${r.version}", Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp), fontWeight = FontWeight.SemiBold)
                     Row(Modifier.padding(horizontal = 4.dp)) { TextButton({ openRelease() }, enabled = !Hub.busy) { Text(text("Preuzmi i instaliraj")) }; TextButton({ web(r.page) }) { Text(text("Šta je novo")) } }
                 }
             }
         }
-        item {
-            val last = Now.track
-            val resume = last != Hub.demo && !Now.playing
-            Box(Modifier.padding(16.dp, 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Color(0xff4a2f96), Color(0xff164a5a)))).padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text(if (resume) "Nastavi slušanje" else "Tvoj miks"), style = MaterialTheme.typography.labelLarge, color = Color(0xffd9ccff))
-                        Text(if (resume) last.title else picks.firstOrNull()?.title ?: Hub.demo.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
-                            if (resume) Button({ toggle() }) { Icon(Icons.Play, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(text("Nastavi")) }
-                            if (resume) FilledTonalButton({ mix() }) { Text(text("Pusti miks")) }
-                            else Button({ mix() }) { Icon(Icons.Play, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(text("Pusti miks")) }
-                        }
-                    }
-                    Cover(if (resume) last else picks.firstOrNull() ?: Hub.demo, Modifier.padding(start = 12.dp).size(92.dp), corner = 18.dp)
-                }
-            }
-        }
+        item { Hero(picks) }
         if (songs.size == 1) item {
             Column(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(24.dp)).padding(vertical = 14.dp)) {
-                Title("Dobro došao u MediaCore", Modifier.padding(horizontal = 20.dp))
+                Title("Dobro došli u MediaCore", Modifier.padding(horizontal = 20.dp))
                 Hint("Dodaj muziku sa telefona ili pronađi nešto na internetu.", Modifier.padding(20.dp, 4.dp))
                 Line(Icons.Folder, "Skeniraj folder") { pickFolder() }
                 Line(Icons.Add, "Uvezi fajlove") { pickFiles() }
                 Line(Icons.Search, "Pretraži internet") { Ui.page = 1 }
             }
+        } else item {
+            Column(Modifier.padding(16.dp, 6.dp), Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+                    Quick(Icons.Heart, love, "Omiljeno", amount(Hub.hearts.size, "stavka", "stavke", "stavki")) { Ui.shelf("Plejliste", Ui.HEARTS) }
+                    Quick(Icons.Shuffle, Color(0xfff0a93a), "Tvoj miks", text("Na osnovu slušanja")) { mix() }
+                }
+                Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
+                    Quick(Icons.Download, Color(0xff3fb294), "Preuzeto", amount(songs.count { it.downloaded }, "stavka", "stavke", "stavki")) { Ui.shelf("Preuzeto") }
+                    Quick(Icons.History, Color(0xff6f9bf0), "Započeto", amount(begun, "stavka", "stavke", "stavki")) { Ui.shelf("Započeto") }
+                }
+            }
         }
-        item { News() }
         if (recent.isNotEmpty()) {
-            item { Header("Nedavno slušano", "Vidi sve") { Ui.category = "Istorija"; Ui.page = 3 } }
+            item { Header("Nedavno slušano", "Vidi sve") { Ui.shelf("Istorija") } }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recent, key = { it.uri }) { t ->
-                        Column(Modifier.width(124.dp).clip(RoundedCornerShape(14.dp)).clickable { start(t, recent) }) {
-                            Box(Modifier.clip(RoundedCornerShape(14.dp))) { Cover(t, Modifier.size(124.dp), 320, 14.dp); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(124.dp)) }
-                            Text(t.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.width(132.dp).clickable { start(t, recent) }) {
+                            Box(Modifier.clip(RoundedCornerShape(14.dp))) { Cover(t, Modifier.size(132.dp), 320, 14.dp); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(132.dp)) }
+                            Text(t.title, Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(Hub.info[t.uri]?.artist.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
                         }
                     }
                 }
             }
         }
+        item { News() }
         item { Header("Za tebe", if (picks.isNotEmpty()) "Pusti sve" else null) { start(picks.first(), picks) } }
         items(picks, key = { it.uri }) { TrackRow(it, picks) }
     } }
 }
-
-// ---- Library ----
-
-@Composable fun Main.Library() {
-    val names = listOf("Sve", "Omiljeno", "Plejliste", "Preuzeto", "Video", "Započeto", "Istorija", "Najslušanije", "Novo", "Zaboravljeno", "Duplikati", "Statistika")
-    var query by rememberSaveable { mutableStateOf("") }
-    var order by rememberSaveable { mutableStateOf("Redosled dodavanja") }
-    var menu by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    val category = Ui.category
-    val songs = Hub.songs.toList()
-    // Filtering runs in the background, so typing stays smooth with 20,000 tracks.
-    val list by produceState<List<Track>?>(null, songs, category, query, order, Hub.hearts, Hub.lists, Hub.activeList) {
-        val info = Hub.info.toMap(); val hearts = Hub.hearts; val mix = Hub.mix
-        value = withContext(Dispatchers.Default) {
-            val base = when (category) {
-                "Sve" -> songs
-                "Omiljeno" -> songs.filter { it.uri in hearts }
-                "Plejliste" -> songs.associateBy { it.uri }.let { all -> mix.mapNotNull { all[it] } }
-                "Preuzeto" -> songs.filter { it.downloaded }
-                "Video" -> songs.filter { it.video }
-                "Statistika" -> songs.filter { (info[it.uri]?.heard ?: 0) > 0 }.sortedByDescending { info[it.uri]?.heard ?: 0 }.take(10)
-                else -> smart(category, songs, info, hearts)
+/** The last item with its whole cover, one tap from playing on. */
+@Composable private fun Main.Hero(picks: List<Track>) {
+    val last = Now.track
+    val fresh = last == Hub.demo
+    val t = if (fresh) picks.firstOrNull() ?: last else last
+    val color = mood(t)
+    val shape = RoundedCornerShape(26.dp)
+    Box(Modifier.padding(16.dp, 8.dp).fillMaxWidth().height(216.dp).clip(shape).background(color).clickable { if (controller?.currentMediaItem != null && !fresh) Ui.player = true else if (fresh) mix() else toggle() }) {
+        Cover(t, Modifier.fillMaxSize(), 720, 0.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to color.copy(alpha = .1f), .4f to color.copy(alpha = .55f), 1f to color)))
+        Column(Modifier.align(Alignment.BottomStart).padding(18.dp, 16.dp)) {
+            Text(text(if (fresh) "Tvoj miks" else if (Now.playing) "Sada svira" else "Nastavi slušanje"), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = .9f))
+            Text(t.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White).clickable { if (fresh) mix() else toggle() }.semantics { contentDescription = text(if (Now.playing) "Pauza" else "Pusti") }, Alignment.Center) {
+                    if (Now.loading) CircularProgressIndicator(Modifier.size(24.dp), color, strokeWidth = 2.5.dp) else Icon(if (Now.playing) Icons.Pause else Icons.Play, null, Modifier.size(28.dp), tint = color)
+                }
+                if (Now.duration > 0 && !fresh) {
+                    Box(Modifier.weight(1f).height(4.dp).background(Color.White.copy(alpha = .3f), CircleShape)) { Box(Modifier.fillMaxHeight().fillMaxWidth((Now.position.toFloat() / Now.duration).coerceIn(0f, 1f)).background(Color.White, CircleShape)) }
+                    Text("${clock(Now.position)} / ${clock(Now.duration)}", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                }
             }
-            val found = matching(base, info, query)
-            if (category == "Sve" || category == "Omiljeno" || category == "Preuzeto" || category == "Video") when (order) {
-                "Naziv" -> found.sortedBy { normalize(it.title) }
-                "Izvođač" -> found.sortedWith(compareBy({ info[it.uri]?.artist.isNullOrBlank() }, { normalize(info[it.uri]?.artist.orEmpty()) }, { normalize(it.title) }))
-                else -> found
-            } else found
         }
     }
-    val shown = list
-    PickTracks(shown.orEmpty(), if (category == "Plejliste") Hub.activeList else "") { Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text("Biblioteka"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Box {
-                Tool(Icons.Queue, "Poređaj") { menu = true }
-                DropdownMenu(menu, { menu = false }) { listOf("Redosled dodavanja", "Naziv", "Izvođač").forEach { o -> DropdownMenuItem({ Text(text(o)) }, { order = o; menu = false }, trailingIcon = { if (o == order) Icon(Icons.Check, null) }) } }
-            }
-            if (!shown.isNullOrEmpty()) Tool(Icons.Checks, "Izaberi više") { Pick.begin() }
-            Tool(Icons.Folder, "Skeniraj folder") { pickFolder() }
-            Tool(Icons.Add, "Uvezi fajlove") { pickFiles() }
+}
+@Composable private fun RowScope.Quick(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, name: String, detail: String, action: () -> Unit) {
+    Row(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = action).padding(13.dp, 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Icon(icon, null, tint = color)
+        Column {
+            Text(text(name), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Field(query, { query = it }, "Pretraži biblioteku", Modifier.padding(16.dp, 6.dp))
-        Chips(Modifier.padding(vertical = 4.dp)) { names.forEach { n -> Chip(n, n == category) { Ui.category = n } } }
-        key(category) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-                if (category == "Plejliste") item {
-                    Column {
-                        Chips { Hub.lists.keys.forEach { n -> Chip(n, n == Hub.activeList) { Hub.chooseList(n) } }; Chip("Nova plejlista", icon = Icons.Add) { naming = true } }
-                        Chips { AssistChip({ pickList() }, { Text(text("Uvezi M3U")) }); AssistChip({ Ui.spotify = true }, { Text(text("Uvezi sa Spotify-ja")) }); AssistChip({ createList() }, { Text(text("Izvezi M3U")) }, enabled = Hub.mix.isNotEmpty()); AssistChip({ Hub.deleteList(Hub.activeList) }, { Text(text("Obriši plejlistu")) }) }
-                    }
-                }
-                if (category == "Statistika") item {
-                    val minutes = Hub.elapsed / 60000
-                    Column(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(20.dp)) {
-                        Text(text("Slušanje na uređaju"), color = violet)
-                        Text("${minutes / 60} h ${minutes % 60} min", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Hint("${songs.size}  ♫   •   ${Hub.hearts.size}  ♥")
-                    }
-                }
-                if (!shown.isNullOrEmpty()) item { Header("${text(if (category == "Plejliste") Hub.activeList else category)}  ·  ${shown.size}", "Pusti sve") { start(shown.first(), shown) } }
-                items(shown.orEmpty(), key = { it.uri }) { t ->
-                    if (category == "Statistika") Row(verticalAlignment = Alignment.CenterVertically) { TrackRow(t, shown.orEmpty(), Modifier.weight(1f)); Text(clock(Hub.info[t.uri]?.heard ?: 0), Modifier.padding(end = 16.dp), color = muted) }
-                    else TrackRow(t, shown.orEmpty())
-                }
-                if (shown != null && shown.isEmpty()) item {
-                    if (query.isNotBlank()) Empty(Icons.Search, "Nema rezultata", "Probaj drugi pojam ili drugi izvor.")
-                    else Empty(Icons.Library, "Ovde još nema ničega", "Stavke će se pojaviti kad počneš da koristiš aplikaciju.")
-                }
-                if (category == "Sve" && query.isBlank() && songs.size == 1) item { Empty(Icons.Folder, "Biblioteka je prazna", "Uvezi fajlove ili skeniraj folder sa muzikom.", "Skeniraj folder") { pickFolder() } }
-            }
-        }
-    } }
-    if (naming) NameDialog("Nova plejlista", "Napravi", { naming = false }) { Hub.chooseList(it) }
+    }
 }
 
 @Composable fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, onSearch: (() -> Unit)? = null) {
@@ -218,8 +186,7 @@ import kotlinx.coroutines.withContext
     val done = Hub.songs.filter { it.downloaded }.asReversed()
     PickTracks(done) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text("Preuzimanja"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Top("Preuzimanja") {
                 if (done.isNotEmpty()) Tool(Icons.Checks, "Izaberi više") { Pick.begin() }
                 Tool(Icons.Add, "Dodaj link") { link = true }
             }
@@ -229,7 +196,7 @@ import kotlinx.coroutines.withContext
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Title(text("Aktivna preuzimanja") + if (active.size > 1) "  ·  ${active.size}" else "", Modifier.weight(1f))
                 if (active.size > 1) {
-                    if (active.any { it.active }) Tool(Icons.Pause, "Pauziraj sve") { Downloads.pauseAll() } else Tool(Icons.Play, "Nastavi sve", tint = violet) { Downloads.resumeAll() }
+                    if (active.any { it.active }) Tool(Icons.Pause, "Pauziraj sve") { Downloads.pauseAll() } else Tool(Icons.Play, "Nastavi sve") { Downloads.resumeAll() }
                     Tool(Icons.Close, "Otkaži sve", tint = muted) { cancel = true }
                 }
             }
@@ -250,11 +217,11 @@ import kotlinx.coroutines.withContext
         Column(Modifier.weight(1f).padding(horizontal = 14.dp), Arrangement.spacedBy(5.dp)) {
             Text(job.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (job.stage == Stage.JOINING && job.total <= 1 || job.stage == Stage.RUNNING && job.total <= 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (job.total > 0) LinearProgressIndicator({ (job.done.toFloat() / job.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = if (job.stage == Stage.RUNNING || job.stage == Stage.JOINING) violet else muted, drawStopIndicator = {})
+            else if (job.total > 0) LinearProgressIndicator({ (job.done.toFloat() / job.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = if (job.stage == Stage.RUNNING || job.stage == Stage.JOINING) MaterialTheme.colorScheme.primary else muted, drawStopIndicator = {})
             Text(if (job.stage == Stage.RUNNING) describe(job) else job.label + " • " + describe(job), style = MaterialTheme.typography.bodySmall, color = if (job.stage == Stage.FAILED) MaterialTheme.colorScheme.error else muted)
         }
         if (job.active) Tool(Icons.Pause, "Pauziraj") { Downloads.pause(job.id) }
-        else Tool(if (job.stage == Stage.FAILED) Icons.Retry else Icons.Play, if (job.stage == Stage.FAILED) "Pokušaj ponovo" else "Nastavi", tint = violet) { Downloads.resume(job.id) }
+        else Tool(if (job.stage == Stage.FAILED) Icons.Retry else Icons.Play, if (job.stage == Stage.FAILED) "Pokušaj ponovo" else "Nastavi") { Downloads.resume(job.id) }
         Tool(Icons.Close, "Otkaži", tint = muted) { Downloads.cancel(job.id) }
     }
 }
@@ -292,25 +259,36 @@ import kotlinx.coroutines.withContext
 
 @Composable fun Main.MiniPlayer() {
     val t = Now.track
-    Column(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).clickable(onClickLabel = t.title) { Ui.player = true }) {
-        Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(t, Modifier.size(42.dp), corner = 8.dp)
+    val color = mood(t)
+    var pull by remember { mutableFloatStateOf(0f) }
+    val far = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
+    CompositionLocalProvider(LocalContentColor provides Color.White) { Box(Modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(color).clickable(onClickLabel = t.title) { Ui.player = true }
+        // A swipe changes the song, because the bar has no room for more buttons.
+        .draggable(rememberDraggableState { pull += it }, Orientation.Horizontal, onDragStopped = { if (pull < -far) controller?.seekToNextMediaItem() else if (pull > far) controller?.seekToPreviousMediaItem(); pull = 0f })
+        .semantics { customActions = listOf(CustomAccessibilityAction(text("Sledeća")) { controller?.seekToNextMediaItem(); true }, CustomAccessibilityAction(text("Prethodna")) { controller?.seekToPreviousMediaItem(); true }) }) {
+        Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp).offset { androidx.compose.ui.unit.IntOffset((pull / 3).toInt(), 0) }, verticalAlignment = Alignment.CenterVertically) {
+            Cover(t, Modifier.size(46.dp), corner = 11.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted) }
+                Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = .8f)) }
             }
+            Loved(t)
             PlayButton(Modifier.size(48.dp))
-            Tool(Icons.Next, "Sledeća", enabled = controller?.currentMediaItem != null) { controller?.seekToNextMediaItem() }
         }
         val part = if (Now.duration > 0) (Now.position.toFloat() / Now.duration).coerceIn(0f, 1f) else 0f
-        Box(Modifier.fillMaxWidth(part).height(2.dp).background(violet))
-    }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(part).height(3.dp).background(Color.White.copy(alpha = .75f)))
+    } }
+}
+/** The heart of the current track. Loving something from the internet also saves it. */
+@Composable fun Loved(t: Track, modifier: Modifier = Modifier) {
+    val on = t.uri in Hub.hearts
+    Tool(if (on) Icons.Heart else Icons.HeartEmpty, if (on) "Ukloni iz omiljenog" else "Dodaj u omiljeno", modifier, tint = Color.White) { if (Hub.songs.none { it.uri == t.uri }) { Hub.add(listOf(t)); keep(t) }; Hub.heart(t.uri) }
 }
 /** Shows a spinner while an online stream is being prepared, so a tap never looks ignored. */
 @Composable fun Main.PlayButton(modifier: Modifier, filled: Boolean = false) {
-    val tint = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val tint = if (filled) MaterialTheme.colorScheme.onPrimary else LocalContentColor.current
     val name = text(if (Now.playing || Now.loading) "Pauza" else "Pusti")
-    Box(modifier.clip(CircleShape).then(if (filled) Modifier.background(violet) else Modifier).clickable { toggle() }.semantics { contentDescription = name }, Alignment.Center) {
+    Box(modifier.clip(CircleShape).then(if (filled) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier).clickable { toggle() }.semantics { contentDescription = name }, Alignment.Center) {
         if (Now.loading) CircularProgressIndicator(Modifier.fillMaxSize(.5f), tint, strokeWidth = 2.5.dp)
         else Icon(if (Now.playing) Icons.Pause else Icons.Play, null, Modifier.fillMaxSize(if (filled) .5f else .56f), tint = tint)
     }

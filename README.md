@@ -1,6 +1,6 @@
-# MediaCore 1.3.0
+# MediaCore 1.4.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 14. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 15. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Instalacija
 
@@ -18,12 +18,13 @@ APK je u odeljku Releases.
 
 ## Rad sa aplikacijom
 
-- **Početna**: nastavak slušanja, miks, nedavno slušano i preporuke.
+- **Početna**: nastavak slušanja, prečice (Omiljeno, Tvoj miks, Preuzeto, Započeto), nedavno slušano i preporuke.
 - **Izbor više stavki**: dug pritisak na stavku, pa dodir za ostale. Drugi dug pritisak bira sve između. Radi u pretrazi, biblioteci, preuzimanjima i na početnoj. Izabrano se odjednom preuzima, pušta, deli, dodaje u plejlistu ili briše.
 - **Pretraga**: YouTube, YouTube Music (samo zvanične pesme), SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate. Zvonce u zaglavlju kanala ili podcasta uključuje praćenje: Android nekoliko puta dnevno proverava ima li nečeg novog, a novo može i samo da se preuzme.
 - **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Cela plejlista, kanal ili podcast preuzima se strelicom u zaglavlju liste: izabereš format i stavke, a već preuzete se preskaču. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
-- **Biblioteka**: uvoz fajlova i foldera, pretraga bez kvačica, plejliste, M3U, istorija, statistika i mogući duplikati. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
-- **Plejer**: red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
+- **Biblioteka**: kartice Sve, Plejliste, Video i Preuzeto. Pod „Još“ su istorija, statistika, mogući duplikati i ostale liste. Znak plus dodaje foldere, fajlove i plejliste (M3U, Spotify). Svaka plejlista ima svoju stranicu, a izvoz i brisanje su u njenim opcijama. Pretraga radi i bez kvačica. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
+- **Plejer**: boja prati omot. Prevlačenje malog plejera levo ili desno menja pesmu. Tu su red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
+- **Izgled**: tamna ili svetla tema, ili kao na telefonu. Bira se u Podešavanjima.
 - **Preskakanje sponzorisanih delova** na YouTube-u uključuje se u Podešavanjima.
 - **Rezervna kopija** čuva reference, podatke o pesmama, liste, omiljeno, praćene kanale i obeleživače, ali ne i same fajlove. Čuvaj je privatno.
 
@@ -39,7 +40,7 @@ Iz ZIP-a se čitaju samo plejliste i sačuvane pesme, i to na telefonu.
 
 ### Servisi
 
-Za tekst pesme LRCLIB dobija naziv i izvođača (može da se isključi). SponsorBlock dobija samo prva četiri znaka heša, pa ne zna koji se video pušta. Podaci SponsorBlock-a su pod licencom CC BY-NC-SA 4.0, https://sponsor.ajay.app .
+Kad je otvoren plejer, LRCLIB dobija naziv i izvođača pesme, da bi se prikazao tekst (može da se isključi). SponsorBlock dobija samo prva četiri znaka heša, pa ne zna koji se video pušta. Podaci SponsorBlock-a su pod licencom CC BY-NC-SA 4.0, https://sponsor.ajay.app .
 
 Dostupnost sadržaja zavisi od izvora. Zaštićen (DRM) sadržaj nije podržan i aplikacija ne zaobilazi provere izvora. Preuzimaj samo sadržaj za koji imaš dozvolu.
 
@@ -55,8 +56,9 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 | `provider/.../Pipes.java`, `Fetch.java` | izvori i preuzimanje u delovima |
 | `src/Pick.kt`, `Follow.kt` | izbor više stavki i praćenje |
 | `src/Words.kt`, `Import.kt` | tekst, titlovi, preskakanje, uređivanje i uvoz lista |
+| `src/Design.kt`, `Mood.kt` | teme, font i boja omota |
 | `src/Leveler.kt`, `Updates.kt` | ujednačena jačina i ažuriranje |
-| `src/Bulk.kt`, `Main.kt`, `Screens.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
+| `src/Bulk.kt`, `Main.kt`, `Screens.kt`, `Shelf.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
 
 ### Izdanje
 

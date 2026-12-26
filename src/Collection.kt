@@ -118,16 +118,19 @@ fun parseM3u(lines: Sequence<String>, songs: List<Track>): Pair<List<Track>, Lis
     }
     return fresh.values.toList() to entries.distinct()
 }
-fun readM3u(source: Uri) {
+/** @param into the playlist to fill. When empty, the file name becomes a playlist. */
+fun readM3u(source: Uri, into: String) {
     Hub.ready {
         val songs = Hub.songs.toList()
         Hub.scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { Hub.app.contentResolver.openInputStream(source)!!.bufferedReader().useLines { parseM3u(it, songs) } }.getOrNull() }
+            val name = into.ifEmpty { withContext(Dispatchers.IO) { runCatching { Hub.app.contentResolver.query(source, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() }?.substringBeforeLast('.')?.trim()?.take(40)?.ifEmpty { null } ?: "M3U" }
             if (result == null) { Hub.say("Greška pri uvozu"); return@launch }
+            if (result.second.isEmpty()) { Hub.say("U fajlu nema stavki koje mogu da se puste"); return@launch }
             Hub.add(result.first)
-            Hub.lists = Hub.lists + (Hub.activeList to (Hub.mix + result.second).distinct())
-            Hub.saveLists()
-            Hub.say("Učitano stavki: ${result.second.size}")
+            Hub.join(name, result.second)
+            Ui.shelf("Plejliste", name)
+            Hub.say(text("Učitano stavki: ") + result.second.size)
         }
     }
 }

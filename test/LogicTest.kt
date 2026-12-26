@@ -184,4 +184,29 @@ class LogicTest {
         assertEquals(.9, play(leveler(0f), 3, .9), .001)
         Leveler.on = true
     }
+    private fun pixels(vararg parts: Pair<Int, Int>) = parts.flatMap { (n, c) -> List(n) { c } }.toIntArray()
+    private fun rgb(c: Int) = listOf(c shr 16 and 255, c shr 8 and 255, c and 255)
+    @Test fun coverColorFollowsTheStrongestHue() {
+        // Half red and half blue on white: an average would be a grey violet.
+        val (r, g, b) = rgb(mood(pixels(300 to 0xffd02020.toInt(), 100 to 0xff2030c0.toInt(), 176 to -1)))
+        assertTrue("$r $g $b", r > 2 * g && r > 2 * b)
+        val (x, y, z) = rgb(mood(pixels(570 to 0xff808080.toInt(), 6 to 0xffff0000.toInt())))
+        assertTrue("a few red pixels in a grey picture: $x $y $z", x - minOf(y, z) < 16)
+    }
+    @Test fun whiteTextIsReadableOnEveryCoverColor() {
+        for (c in listOf(0, -1, 0xffffff00.toInt(), 0xff00ff00.toInt(), 0xff0000ff.toInt(), 0xfff2c230.toInt(), 0xff050608.toInt())) {
+            val light = bright(deep(c))
+            assertTrue("contrast ${1.05 / (light + .05)}", 1.05 / (light + .05) >= 7)
+            assertTrue("differs from the background", light >= .029)
+        }
+    }
+    @Test fun nounForms() {
+        fun f(n: Int) = form(n, "pesma", "pesme", "pesama")
+        assertEquals(listOf("pesama", "pesma", "pesme", "pesama", "pesama", "pesama", "pesma", "pesme", "pesama"), listOf(0, 1, 2, 5, 11, 12, 21, 104, 111).map(::f))
+    }
+    @Test fun lyricsLine() {
+        val timed = listOf(1000L to "a", 5000L to "b")
+        assertEquals(listOf(-1, 0, 1), listOf(0L, 1000L, 9000L).map { Lyrics.at(timed, it) })
+        assertEquals(-1, Lyrics.at(listOf(-1L to "a"), 9000))
+    }
 }

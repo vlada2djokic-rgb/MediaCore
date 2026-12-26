@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.*
@@ -35,6 +37,13 @@ object Ui {
     var studio by mutableStateOf(false)
     var official by mutableStateOf("")
     var category by mutableStateOf("Sve")
+    /** The playlist whose page is open in the library, [HEARTS] for the favorites, or empty. */
+    var list by mutableStateOf("")
+    const val HEARTS = "\u0000"
+    /** The playlist that a chosen M3U file goes to. Empty makes a new one with the name of the file. */
+    var listFor = ""
+    /** Opens one part of the library. */
+    fun shelf(category: String, list: String = "") { this.category = category; this.list = list; page = 3; player = false }
     var options by mutableStateOf<Track?>(null)
     var source by mutableStateOf<Pipes.Entry?>(null)
     /** The sheet that saves a whole playlist, channel or podcast. */
@@ -61,9 +70,11 @@ object Now {
     var speed by mutableFloatStateOf(1f)
     var ratio by mutableFloatStateOf(16f / 9)
     var captions by mutableStateOf("")
+    /** The playlist that is being played, or empty. */
+    var from by mutableStateOf("")
     /** The current track, also when it is played from the internet without being saved. */
     val track: Track get() = Hub.songs.firstOrNull { it.uri == id }
-        ?: item?.let { m -> Track(m.mediaId, m.mediaMetadata.title?.toString() ?: "", if (m.mediaMetadata.mediaType == MediaMetadata.MEDIA_TYPE_VIDEO) "Video • Internet" else "Internet") }
+        ?: item?.let { m -> Track(m.mediaId, m.mediaMetadata.title?.toString() ?: "", when (m.mediaMetadata.mediaType) { MediaMetadata.MEDIA_TYPE_VIDEO -> "Video • Internet"; MediaMetadata.MEDIA_TYPE_RADIO_STATION -> "Radio"; MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE -> "Podcast"; else -> "Internet" }) }
         ?: Hub.demo
 }
 
@@ -79,7 +90,7 @@ class Main : ComponentActivity() {
     private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(::backup) }
     private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::restore) }
     private val saveList = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { u -> if (u != null) Hub.ready { writeM3u(u) } }
-    private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::readM3u) }
+    private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> readM3u(u, Ui.listFor) } }
     private val saveMp3 = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { u ->
         val job = Ui.exporting
         Ui.exporting = null
@@ -104,7 +115,7 @@ class Main : ComponentActivity() {
     fun createBackup() = saveBackup.launch("MediaCore-backup.json")
     fun pickBackup() = openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
     fun createList() = saveList.launch("${Hub.activeList}.m3u")
-    fun pickList() = openList.launch(arrayOf("*/*"))
+    fun pickList(name: String = "") { Ui.listFor = name; openList.launch(arrayOf("*/*")) }
     fun createMp3(t: Track, rate: Int) { Ui.exporting = t to rate; saveMp3.launch(t.title.substringBeforeLast('.') + ".mp3") }
     fun pickCover(t: Track) { Ui.coverFor = t; openCover.launch("image/*") }
     fun pickSongs() = openSongs.launch(arrayOf("*/*"))
@@ -206,6 +217,7 @@ class Main : ComponentActivity() {
         c.setMediaItems(part.map { it.item() }, at - from, offset)
         c.prepare(); c.play()
         Now.id = t.uri
+        Now.from = if (Ui.page == 3 && !Ui.player && queue.size > 1) (if (Ui.list == Ui.HEARTS) "Omiljeno" else Ui.list) else ""
         if (t.video) Ui.player = true
     }
     fun mix() {
@@ -293,23 +305,27 @@ class Main : ComponentActivity() {
         LaunchedEffect(Ui.player, Ui.page, Ui.source, Ui.options, Ui.bulk, Pick.active, Now.id) { keyboard?.hide(); focus.clearFocus(true) }
         val video = Ui.player && Now.track.video
         LaunchedEffect(video, Now.playing, Now.ratio) { autoShrink(video && Now.playing) }
-        if (pip) { Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) { Screen() }; return }
+        if (pip) { Box(Modifier.fillMaxSize().background(Color.Black)) { Screen() }; return }
 
+        // The player and the driving mode are dark in both themes.
+        val lightBars = LocalLight.current && !(Ui.player && Hub.loaded) && !Ui.drive
+        SideEffect { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
         val labels = listOf("Početna" to Icons.Home, "Pretraga" to Icons.Search, "Preuzimanja" to Icons.Download, "Biblioteka" to Icons.Library)
         BackHandler(Ui.page != 0) { Ui.page = 0 }
         // Another screen shows other items.
-        LaunchedEffect(Ui.page, Ui.category, Hub.activeList, Finder.views.lastOrNull()?.key) { Pick.clear() }
+        LaunchedEffect(Ui.page, Ui.category, Ui.list, Finder.views.lastOrNull()?.key) { Pick.clear() }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(bar) },
+            snackbarHost = { Notices(bar) },
             bottomBar = {
                 // The actions for the ticked items take this place.
                 if (!Pick.active) Column {
                     if (Hub.loaded) MiniPlayer()
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    NavigationBar(containerColor = Color.Transparent) {
                         labels.forEachIndexed { i, (name, icon) ->
                             val active = if (i == 2) Downloads.jobs.count { it.active } else 0
-                            NavigationBarItem(Ui.page == i, { if (Ui.page == i && i == 3) Ui.category = "Sve"; Ui.page = i }, { BadgedBox({ if (active > 0) Badge { Text("$active") } }) { Icon(icon, null) } }, label = { Text(text(name), maxLines = 1) })
+                            NavigationBarItem(Ui.page == i, { if (Ui.page == i && i == 3) { if (Ui.list.isEmpty()) Ui.category = "Sve"; Ui.list = "" }; Ui.page = i }, { BadgedBox({ if (active > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Text("$active") } }) { Icon(icon, null) } }, label = { Text(text(name), maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.onSurface, selectedTextColor = MaterialTheme.colorScheme.onSurface, unselectedIconColor = muted, unselectedTextColor = muted))
                         }
                     }
                 }
@@ -322,18 +338,22 @@ class Main : ComponentActivity() {
                 when {
                     Hub.failed -> Empty(Icons.Library, "Biblioteka nije učitana", "Proveri slobodan prostor pa pokušaj ponovo.", "Pokušaj ponovo") { Hub.load() }
                     !Hub.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                    else -> when (Ui.page) { 0 -> Home(); 1 -> Search(); 2 -> DownloadList(); else -> Library() }
+                    else -> Box(Modifier.weight(1f)) {
+                        when (Ui.page) { 0 -> Home(); 1 -> Search(); 2 -> DownloadList(); else -> if (Ui.list.isEmpty()) Library() else ListPage(Ui.list) }
+                        // Rows fade out above the player instead of being cut.
+                        if (!Pick.active) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp).background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+                    }
                 }
             }
         }
         AnimatedVisibility(Ui.player && Hub.loaded, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             BackHandler { if (Ui.full) Ui.full = false else Ui.player = false }
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Theme(false) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 PlayerPage()
-                Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.BottomCenter) { SnackbarHost(bar) }
-            }
+                Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.BottomCenter) { Notices(bar) }
+            } }
         }
-        if (Ui.drive) { BackHandler { Ui.drive = false }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Drive() } }
+        if (Ui.drive) { BackHandler { Ui.drive = false }; Theme(false) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Drive() } } }
         if (Ui.official.isNotEmpty()) { BackHandler { Ui.official = "" }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Official(Ui.official) } }
         Ui.options?.let { TrackSheet(it) { Ui.options = null } }
         Ui.source?.let { SourceSheet(it) { Ui.source = null } }
@@ -346,6 +366,7 @@ class Main : ComponentActivity() {
     }
 }
 
+@Composable private fun Notices(bar: SnackbarHostState) = SnackbarHost(bar) { Snackbar(it, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) }
 private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val b = ByteArray(8192)

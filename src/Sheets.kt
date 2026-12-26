@@ -33,7 +33,7 @@ import java.io.File
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             when {
-                lists -> { Hub.lists.forEach { (name, uris) -> Line(Icons.Queue, name, "${uris.size}", trailing = { if (t.uri in uris) Icon(Icons.Check, null, tint = violet) }) { if (!saved) { Hub.add(listOf(t)); keep(t) }; Hub.toggleInList(name, t.uri) } } }
+                lists -> { Hub.lists.forEach { (name, uris) -> Line(Icons.Queue, name, "${uris.size}", trailing = { if (t.uri in uris) Icon(Icons.Check, null, tint = accent) }) { if (!saved) { Hub.add(listOf(t)); keep(t) }; Hub.toggleInList(name, t.uri) } } }
                 mp3 -> listOf(128, 192, 256, 320).forEach { r -> Line(Icons.Note, "$r kbps") { createMp3(t, r); close() } }
                 else -> {
                     if (!Ui.player) Line(Icons.Checks, "Izaberi više") { Pick.begin(t.uri); close() }
@@ -127,21 +127,22 @@ import java.io.File
 private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality > 0 && seconds > 0) " • ~" + size(c.quality * 125L * seconds) else ""
 @Composable private fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, action: () -> Unit) {
     Row(Modifier.padding(16.dp, 4.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(16.dp)).clickable(onClick = action).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = violet)
+        Icon(icon, null, tint = muted)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(title, fontWeight = FontWeight.Medium); if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = muted) }
-        Icon(Icons.Download, text("Preuzmi"), tint = violet)
+        Icon(Icons.Download, text("Preuzmi"))
     }
 }
 
 // ---- Settings ----
 
-@Composable private fun Group(s: String) = Text(text(s), Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), style = MaterialTheme.typography.labelLarge, color = violet)
+@Composable private fun Group(s: String) = Text(text(s), Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), style = MaterialTheme.typography.labelLarge, color = muted)
 @Composable fun Main.SettingsSheet(close: () -> Unit) = Sheet(close, "Podešavanja") {
     var auto by remember { mutableStateOf(Hub.prefs.getBoolean("autoUpdate", true)) }
     fun flag(key: String, value: Boolean) = Hub.prefs.edit().putBoolean(key, value).apply()
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Group("Izgled")
-        Line(Icons.Settings, "Crna pozadina", "Štedi bateriju na OLED ekranima", trailing = { Switch(Hub.dark, null) }) { Hub.dark = !Hub.dark; flag("dark", Hub.dark) }
+        Chips(Modifier.padding(vertical = 4.dp)) { listOf("dark" to "Tamna", "light" to "Svetla", "auto" to "Kao na telefonu").forEach { (key, name) -> Chip(name, Hub.look == key) { Hub.look = key; Hub.prefs.edit().putString("look", key).apply() } } }
+        if (Hub.look != "light") Line(Icons.Settings, "Crna pozadina", "Štedi bateriju na OLED ekranima", trailing = { Switch(Hub.dark, null) }) { Hub.dark = !Hub.dark; flag("dark", Hub.dark) }
         Line(Icons.Lyrics, "English", trailing = { Switch(Hub.english, null) }) { Hub.english = !Hub.english; flag("english", Hub.english) }
         Group("Zvuk i reprodukcija")
         Line(Icons.Equalizer, "Ekvilajzer") { close(); Ui.studio = true }
@@ -161,7 +162,7 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
             else Line(Icons.Download, "Preuzmi i instaliraj", release.version) { openRelease(); close() }
         }
         Group("O aplikaciji")
-        Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0\nSponsorBlock • CC BY-NC-SA 4.0\nLRCLIB", Modifier.padding(20.dp, 6.dp))
+        Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0\nOnest • OFL 1.1\nSponsorBlock • CC BY-NC-SA 4.0\nLRCLIB", Modifier.padding(20.dp, 6.dp))
         TextButton({ web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/") }, Modifier.padding(horizontal = 12.dp)) { Text("Jump3r") }
     }
 }

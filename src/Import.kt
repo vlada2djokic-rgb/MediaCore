@@ -193,7 +193,7 @@ object Importer {
             }
         }
     }
-    fun show(name: String) { Ui.spotify = false; Ui.player = false; Hub.chooseList(name); Ui.category = "Plejliste"; Ui.page = 3 }
+    fun show(name: String) { Ui.spotify = false; if (name in Hub.lists) Ui.shelf("Plejliste", name) }
 }
 
 @Composable fun Main.ImportSheet(close: () -> Unit) = Sheet(close, "Uvezi sa Spotify-ja") {

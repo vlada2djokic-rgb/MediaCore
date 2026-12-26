@@ -24,7 +24,7 @@ data class Track(val uri: String, val title: String, val type: String) {
             .setArtist(tags?.artist?.takeIf { it.isNotBlank() } ?: "MediaCore")
             .setAlbumTitle(tags?.album?.takeIf { it.isNotBlank() })
             .setIsBrowsable(false).setIsPlayable(true)
-            .setMediaType(if (video) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setMediaType(when { video -> MediaMetadata.MEDIA_TYPE_VIDEO; type == "Radio" -> MediaMetadata.MEDIA_TYPE_RADIO_STATION; type == "Podcast" -> MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE; else -> MediaMetadata.MEDIA_TYPE_MUSIC })
         tags?.image?.takeIf { it.startsWith("https://") }?.let { meta.setArtworkUri(Uri.parse(it)) }
         val item = MediaItem.Builder().setMediaId(uri).setUri(uri)
         if (online) {
@@ -69,6 +69,8 @@ object Hub {
 
     var english by mutableStateOf(false)
     var dark by mutableStateOf(false)
+    /** "dark", "light" or "auto", which follows the phone. */
+    var look by mutableStateOf("dark")
     var wifi by mutableStateOf(false)
     var level by mutableStateOf(true)
     /** Look up lyrics when the lyrics page opens. */
@@ -89,6 +91,7 @@ object Hub {
         app = context.applicationContext
         english = prefs.getBoolean("english", false)
         dark = prefs.getBoolean("dark", false)
+        look = prefs.getString("look", "dark")!!
         wifi = prefs.getBoolean("wifi", false)
         elapsed = prefs.getLong("elapsed", 0)
         level = prefs.getBoolean("level", true)

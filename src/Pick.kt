@@ -45,7 +45,7 @@ fun between(all: List<String>, from: String, to: String): List<String> {
 @Composable fun Modifier.pick(id: String, all: () -> List<String>, click: () -> Unit): Modifier {
     val touch = LocalHapticFeedback.current
     val on = Pick.active && id in Pick.on
-    return (if (on) background(violet.copy(alpha = .16f)) else this)
+    return (if (on) background(accent.copy(alpha = .16f)) else this)
         .combinedClickable(onLongClickLabel = text("Izaberi više"), onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); Pick.press(id, all()) }) { if (Pick.active) Pick.toggle(id) else click() }
         .then(if (Pick.active) Modifier.semantics { selected = on } else Modifier)
 }
@@ -54,8 +54,8 @@ fun between(all: List<String>, from: String, to: String): List<String> {
     if (!Pick.active) return
     val on = id in Pick.on
     Box(Modifier.matchParentSize().background(Color(if (on) 0x99000000 else 0x55000000)), Alignment.Center) {
-        Box(Modifier.size(26.dp).background(if (on) violet else Color.Transparent, CircleShape).border(2.dp, if (on) violet else Color.White, CircleShape), Alignment.Center) {
-            if (on) Icon(Icons.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Box(Modifier.size(26.dp).background(if (on) accent else Color.Transparent, CircleShape).border(2.dp, if (on) accent else Color.White, CircleShape), Alignment.Center) {
+            if (on) Icon(Icons.Check, null, Modifier.size(18.dp), tint = if (LocalLight.current) Color.White else Color(0xff1b1a1d))
         }
     }
 }
@@ -81,7 +81,7 @@ class Act(val icon: ImageVector, val name: String, val danger: Boolean = false, 
                 else actions(chosen).forEach { a ->
                     val tint = if (a.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     Column(Modifier.weight(1f).clickable { a.run() }.padding(2.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(a.icon, null, tint = if (a.danger) tint else violet)
+                        Icon(a.icon, null, tint = tint)
                         Text(text(a.name), Modifier.padding(top = 4.dp), color = tint, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

@@ -104,14 +104,14 @@ object Subs {
     LaunchedEffect(t.uri) { if (page == null) all = emptyList() else { all = withContext(Dispatchers.IO) { try { Pipes.media(page).subs } catch (e: CancellationException) { throw e } catch (e: Exception) { null } catch (e: LinkageError) { null } }; failed = all == null } }
     Sheet(close, "Titl") {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Line(Icons.Close, "Bez titla", trailing = { if (Subs.lines.isEmpty()) Icon(Icons.Check, null, tint = violet) }) { Subs.off(); close() }
+            Line(Icons.Close, "Bez titla", trailing = { if (Subs.lines.isEmpty()) Icon(Icons.Check, null, tint = accent) }) { Subs.off(); close() }
             saved?.let { s -> Line(Icons.Lyrics, "Sačuvani titl", "Radi i bez interneta") { Subs.use(t, s); close() } }
             val list = all
             when {
                 failed -> Hint("Izvor trenutno ne odgovara", Modifier.padding(20.dp, 8.dp))
                 list == null -> Row(Modifier.padding(20.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Hint("Tražim titlove…") }
                 list.isEmpty() -> Hint("Ovaj video nema titlove.", Modifier.padding(20.dp, 8.dp))
-                else -> list.forEach { s -> Line(Icons.Lyrics, s.name, if (s.auto) "Automatski prepoznat govor" else "", trailing = { if (Subs.lines.isNotEmpty() && Subs.language == s.code) Icon(Icons.Check, null, tint = violet) }) { close(); Hub.scope.launch { if (!Subs.choose(t, s)) Hub.say("Titl nije učitan") } } }
+                else -> list.forEach { s -> Line(Icons.Lyrics, s.name, if (s.auto) "Automatski prepoznat govor" else "", trailing = { if (Subs.lines.isNotEmpty() && Subs.language == s.code) Icon(Icons.Check, null, tint = accent) }) { close(); Hub.scope.launch { if (!Subs.choose(t, s)) Hub.say("Titl nije učitan") } } }
             }
         }
     }
