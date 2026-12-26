@@ -7,11 +7,18 @@ package='rs.mediacore.mobile'
 def launch():
     print(shell('am','start','-W','-n',package+'/rs.mediacore.alpha.Main'))
 def wait_text(text,tap=False):
+    labels=[]
     for _ in range(10):
         time.sleep(1)
-        shell('uiautomator','dump','/sdcard/ui.xml')
-        tree=ET.fromstring(shell('cat','/sdcard/ui.xml'))
-        labels=[n.get('text','') for n in tree.iter()]
+        # On a cold boot the launcher may not yet provide an accessibility tree.
+        try:
+            result=shell('uiautomator','dump','/sdcard/ui.xml')
+            if 'dumped to' not in result:
+                continue
+            tree=ET.fromstring(shell('cat','/sdcard/ui.xml'))
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):
+            continue
+        labels=[n.get('text') or n.get('content-desc','') for n in tree.iter()]
         if "Pixel Launcher isn't responding" in labels:
             node=next(n for n in tree.iter() if n.get('text')=='Close app')
             l,t,r,b=map(int,re.findall(r'\d+',node.attrib['bounds']))
@@ -20,7 +27,7 @@ def wait_text(text,tap=False):
             launch()
             continue
         for n in tree.iter():
-            if text in n.get('text',''):
+            if text in (n.get('text'),n.get('content-desc')):
                 if tap:
                     l,t,r,b=map(int,re.findall(r'\d+',n.attrib['bounds']))
                     shell('input','tap',str((l+r)//2),str((t+b)//2))
@@ -39,7 +46,7 @@ time.sleep(25)
 shell('input','keyevent','KEYCODE_WAKEUP')
 shell('wm','dismiss-keyguard')
 launch()
-wait_text('Pusti miks',True)
+wait_text('Pusti',True)
 playing()
 shell('input','keyevent','KEYCODE_HOME')
 time.sleep(2)
@@ -51,5 +58,10 @@ wait_text('Preuzimanja',True)
 wait_text('Samo Wi-Fi')
 shell('am','force-stop',package)
 launch()
-wait_text('Pusti miks')
+wait_text('Pusti')
+wait_text('Podešavanja',True)
+wait_text('Dynamic Wave')
+wait_text('Spectrum')
+wait_text('Mirror')
+wait_text('Statični talas')
 print('Android smoke checks passed')
