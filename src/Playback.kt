@@ -126,15 +126,20 @@ class Playback : MediaLibraryService() {
         val http = DefaultHttpDataSource.Factory().setUserAgent(Pipes.USER_AGENT).setConnectTimeoutMs(12000).setReadTimeoutMs(15000)
         val sources = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), Streams)
         val leveler = Leveler()
-        val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler)).setMediaSourceFactory(DefaultMediaSourceFactory(sources))
+        val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler, waveform = true)).setMediaSourceFactory(DefaultMediaSourceFactory(sources))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-            // Keeps Wi-Fi awake too, so radio and online music continue with the screen off.
-            .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
+            // Only a network source needs a Wi-Fi lock.
+            .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
         player.addListener(object : Player.Listener {
             private var refused = ""
             private var tries = 0
             override fun onAudioSessionIdChanged(id: Int) = bindEq(id)
+            override fun onEvents(player: Player, events: Player.Events) {
+                Waves.select(player.currentMediaItem?.mediaId.orEmpty(), if (player.isCurrentMediaItemLive) 0L else player.duration)
+            }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                val local = item?.localConfiguration?.uri?.scheme in listOf("file", "content", "android.resource")
+                player.setWakeMode(if (local || item == null) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
                 if (item?.mediaId != refused) { refused = ""; tries = 0 }
                 if (!Hub.privateMode) store.edit().putString("last", item?.mediaId ?: return).apply()
             }
@@ -170,6 +175,7 @@ class Playback : MediaLibraryService() {
         SleepTimer.clear()
         SleepTimer.player = null
         transitions.finish()
+        Waves.active = null
         runCatching { eq?.release() }
         eq = null
         session.player.release()

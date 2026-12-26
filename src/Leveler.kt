@@ -121,21 +121,29 @@ class Leveler : BaseAudioProcessor() {
         start?.let { known = it.level; meter = Loudness(rate, channels); handed = it.gain != null; if (it.gain != null) gain = it.gain; start = null }
         val m = meter ?: Loudness(rate, channels).also { meter = it }
         val out = replaceOutputBuffer(bytes)
+        val enabled = on
+        // Keep measuring known tracks for the longest interval requested by Transitions.
+        val measure = enabled && (known >= 0f || m.seconds < 60f)
+        if (!measure && (!enabled || known == TARGET) && gain == 0f) {
+            out.put(input)
+            out.flip()
+            return
+        }
         val release = 1f / (rate * .15f)
         var left = bytes / 2 / channels
         while (left > 0) {
             val part = min(left, CHUNK)
             left -= part
-            val wanted = if (!on) 0f else if (known < 0) correction(known, 0f, true) else if (handed && m.seconds < 1f) gain else correction(m.level, m.seconds, false)
+            val wanted = if (!enabled) 0f else if (known < 0) correction(known, 0f, true) else if (handed && m.seconds < 1f) gain else correction(m.level, m.seconds, false)
             // Slow enough not to be heard as a change of volume, faster when something is too loud.
-            val step = part.toFloat() / rate * (if (known < 0 || !on) 30f else if (wanted < gain) 12f else 1.5f)
+            val step = part.toFloat() / rate * (if (known < 0 || !enabled) 30f else if (wanted < gain) 12f else 1.5f)
             gain = if (jump) wanted else if (wanted > gain) min(wanted, gain + step) else max(wanted, gain - step)
             jump = false
             val factor = 10f.pow(gain / 20)
             repeat(part) {
                 val at = input.position()
                 var peak = 0f
-                for (c in 0 until channels) { val v = input.getShort(at + c * 2) / 32768f; m.add(c, v.toDouble()); peak = max(peak, abs(v)) }
+                for (c in 0 until channels) { val v = input.getShort(at + c * 2) / 32768f; if (measure) m.add(c, v.toDouble()); peak = max(peak, abs(v)) }
                 // Raised peaks would otherwise be cut off and crackle.
                 limit = min(1f, limit + release)
                 if (gain > 0 && peak * factor * limit > .98f) limit = .98f / (peak * factor)
@@ -149,7 +157,7 @@ class Leveler : BaseAudioProcessor() {
 }
 
 @OptIn(UnstableApi::class)
-class LevelRenderers(context: Context, private val leveler: Leveler) : DefaultRenderersFactory(context) {
+class LevelRenderers(context: Context, private val leveler: Leveler, private val waveform: Boolean = false) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).setAudioProcessors(arrayOf(leveler)).build()
+        DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams).setAudioProcessors(arrayOf(leveler)).build().let { if (waveform) MeteredSink(it) else it }
 }

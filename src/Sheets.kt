@@ -50,8 +50,8 @@ import java.io.File
                     Hub.info[t.uri]?.artist?.takeIf { it.isNotBlank() }?.let { name -> Line(Icons.Note, name, text("Izvođač")) { close(); Ui.artist = name } }
                     if (saved && t != Hub.demo) Line(Icons.Edit, "Uredi podatke") { close(); Ui.edit = t }
                     if (!saved) Line(Icons.Add, "Dodaj u biblioteku") { Hub.add(listOf(t)); keep(t); Hub.say("Dodato u biblioteku"); close() }
-                    if (t.online) { Line(Icons.Download, "Preuzmi") { close(); Ui.source = entry(t) }; Line(Icons.Share, "Podeli link") { shareLink(t.uri); close() } }
-                    if (t.type == "Podcast") Line(Icons.Download, "Preuzmi") { askNotifications(); val i = Hub.info[t.uri]; Downloads.add(t.uri, t.title, i?.artist.orEmpty(), i?.image.orEmpty(), null); Hub.say("Dodato u preuzimanja", "Prikaži") { Ui.page = 2 }; close() }
+                    if (t.online) { Line(Icons.Download, "Preuzmi") { close(); download(listOf(entry(t))) }; Line(Icons.Share, "Podeli link") { shareLink(t.uri); close() } }
+                    if (t.type == "Podcast") Line(Icons.Download, "Preuzmi") { download(listOf(entry(t))); close() }
                     if (t.uri.startsWith("content:")) Line(Icons.Share, "Podeli fajl") { shareFile(t); close() }
                     if (!t.uri.startsWith("https://")) Line(Icons.Note, "Sačuvaj kao MP3") { mp3 = true }
                     if (t.downloaded) Line(Icons.Delete, "Obriši fajl", tint = MaterialTheme.colorScheme.error) { delete = true }
@@ -157,6 +157,17 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         LevelLine()
         Line(Icons.Lyrics, "Automatski tekst pesme", "Naziv i izvođač se šalju servisu LRCLIB", trailing = { Switch(Hub.words, null) }) { Hub.words = !Hub.words; flag("words", Hub.words) }
         Line(Icons.Next, "Preskoči sponzorisane delove", "I delove bez muzike na YouTube-u, prema servisu SponsorBlock", trailing = { Switch(Skips.on, null) }) { Skips.on = !Skips.on; flag("skip", Skips.on) }
+        Group(label("Format preuzimanja", "Download format"))
+        Chips {
+            wishes.forEachIndexed { index, w ->
+                Chip(w.label, index == Hub.defaultFormat) {
+                    Hub.defaultFormat = index
+                    Hub.prefs.edit().putInt("downloadFormat", index).apply()
+                }
+            }
+        }
+        Hint(label("Strelica odmah preuzima izabrani format. Ako nije dostupan, koristi se najbliži podržani kvalitet. Podkasti i direktni fajlovi ostaju u izvornom formatu.",
+            "Tap the arrow to download. If unavailable, the closest supported quality is used. Podcasts and direct files keep their original format."), Modifier.padding(20.dp, 6.dp))
         Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; flag("wifi", Hub.wifi); Downloads.kick() }
         Group("Podaci")
         Line(Icons.History, label("Privatno slušanje", "Private listening"), label("Pauziraj istoriju slušanja, poziciju i statistiku", "Pause listening history, positions and statistics"), trailing = { Switch(Hub.privateMode, null) }) { Hub.privateMode = !Hub.privateMode; flag("private", Hub.privateMode) }

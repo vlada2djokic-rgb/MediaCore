@@ -101,10 +101,12 @@ object Rules {
     val songs = Hub.songs.toList()
     val info = Hub.info.toMap()
     val hearts = Hub.hearts
-    val result by produceState<List<Track>?>(null, rule, songs, info, hearts) {
+    val result by produceState<List<Track>?>(null, rule, songs, info, hearts, screenVisible) {
+        if (!screenVisible) return@produceState
         value = null
         while (true) {
             value = withContext(Dispatchers.Default) { rule.select(songs, info, hearts, System.currentTimeMillis()) }
+            if (rule.days <= 0) break
             delay(60000)
         }
     }

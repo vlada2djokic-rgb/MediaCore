@@ -43,7 +43,7 @@ import kotlinx.coroutines.*
     }, Alignment.Center) {
         AndroidView({ surface }, Modifier.aspectRatio(Now.ratio.coerceIn(.3f, 4f), Now.ratio < 1f))
         // The position is asked for more often than the page needs it, so subtitles are not late.
-        val line by produceState("", Subs.lines, Now.playing) { while (true) { value = Subs.at(if (c.isConnected) c.currentPosition else 0); if (Subs.lines.isEmpty()) break; delay(if (Now.playing) 120 else 500) } }
+        val line by produceState("", Subs.lines, Now.playing, screenVisible, if (Now.playing) 0L else Now.position) { while (screenVisible) { value = Subs.at(if (c.isConnected) c.currentPosition else 0); if (Subs.lines.isEmpty() || !Now.playing) break; delay(120) } }
         val words = line.ifBlank { Now.captions }
         if (words.isNotBlank()) Text(words, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).background(Color(0x99000000)).padding(6.dp, 2.dp), color = Color.White)
     }
@@ -207,10 +207,7 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
     val at = drag ?: if (length > 0) (Now.position.toFloat() / length).coerceIn(0f, 1f) else 0f
     Column {
         val lime = accent
-        val bars = remember(Now.id) {
-            val random = kotlin.random.Random(Now.id.hashCode())
-            List(76) { i -> .15f + (.25f + random.nextFloat() * .6f) * kotlin.math.abs(kotlin.math.cos(i * .12f)) }
-        }
+        val bars = waveBars()
         Slider(at, { drag = it }, Modifier.height(44.dp).semantics { contentDescription = text("Premotavanje") }, enabled = length > 0, onValueChangeFinished = { drag?.let { val to = (length * it).toLong(); controller?.seekTo(to); Now.position = to }; drag = null },
             thumb = { Box(Modifier.size(20.dp), Alignment.Center) { Box(Modifier.size(if (drag != null) 16.dp else 0.dp).background(lime, CircleShape)) } },
             track = {
@@ -218,8 +215,8 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
                     val step = size.width / bars.size
                     bars.forEachIndexed { i, v ->
                         val x = step * (i + .5f)
-                        val y = center.y * (if (length > 0) v else .08f)
-                        drawLine(if (x <= at * size.width) lime else Color.White.copy(.32f),
+                        val y = center.y * v.coerceAtLeast(.04f)
+                        drawLine(if (v < 0f) Color.White.copy(.18f) else if (length == 0L || x <= at * size.width) lime else Color.White.copy(.38f),
                             androidx.compose.ui.geometry.Offset(x, center.y - y), androidx.compose.ui.geometry.Offset(x, center.y + y),
                             step * .56f, androidx.compose.ui.graphics.StrokeCap.Round)
                     }

@@ -58,7 +58,6 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
                 }
                 Hub.elapsed += add
                 Daily.add(add)
-                prefs.edit().putLong("elapsed", Hub.elapsed).apply()
                 if (listened) counted = true
                 pending = 0
             }
@@ -103,7 +102,7 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
             }
         }
         // Nothing to measure while paused. onIsPlayingChanged starts the clock again.
-        if (player.isPlaying || overlap != null) handler.postDelayed(this, if (overlap != null) 80 else 500)
+        if (player.isPlaying || overlap != null) handler.postDelayed(this, when { overlap != null -> 80L; Skips.on || period > 0L && left <= period + 4000 -> 500L; else -> 1000L })
     }
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
         val other = overlap

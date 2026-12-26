@@ -32,9 +32,36 @@ fun export(source: Track, target: Uri, rate: Int) {
 
 /** Decodes any supported audio and writes a tagged MP3. */
 fun transcode(context: Context, source: Uri, target: File, rate: Int, title: String, artist: String, cover: File?, stopped: () -> Boolean, progress: (Int) -> Unit) {
+    var complete = false
+    try {
+        var shown = -1
+        target.outputStream().buffered(1 shl 16).use { out ->
+            out.write(id3(title, artist, cover))
+            var encoder: Encoder? = null
+            try {
+                decodePcm(context, source, stopped) { fmt, pcm, timestamp, length ->
+                    val e = encoder ?: run {
+                        val channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        if (channels !in 1..2) throw IOException("Channels: $channels")
+                        Encoder(fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE), channels, rate, out).also { encoder = it }
+                    }
+                    e.push(pcm)
+                    if (length > 0) {
+                        val p = (timestamp * 100 / length).toInt().coerceIn(0, 100)
+                        if (p != shown) { shown = p; progress(p) }
+                    }
+                }
+            } finally { encoder?.close() }
+        }
+        complete = true
+    } finally {
+        if (!complete) target.delete()
+    }
+}
+
+fun decodePcm(context: Context, source: Uri, stopped: () -> Boolean, consume: (MediaFormat, java.nio.ByteBuffer, Long, Long) -> Unit) {
     val ex = MediaExtractor()
     var codec: MediaCodec? = null
-    var complete = false
     try {
         ex.setDataSource(context, source, null)
         val i = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true } ?: throw IOException("No audio")
@@ -48,47 +75,32 @@ fun transcode(context: Context, source: Uri, target: File, rate: Int, title: Str
         val info = MediaCodec.BufferInfo()
         var eos = false
         var frames = 0
-        var shown = -1
-        target.outputStream().buffered(1 shl 16).use { out ->
-            out.write(id3(title, artist, cover))
-            var encoder: Encoder? = null
-            try {
-                while (true) {
-                    if (stopped()) throw InterruptedIOException()
-                    if (!eos) {
-                        val ix = c.dequeueInputBuffer(10000)
-                        if (ix >= 0) {
-                            val n = ex.readSampleData(c.getInputBuffer(ix)!!, 0)
-                            eos = n < 0
-                            c.queueInputBuffer(ix, 0, n.coerceAtLeast(0), ex.sampleTime.coerceAtLeast(0), if (eos) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
-                            if (!eos) ex.advance()
-                        }
-                    }
-                    val ox = c.dequeueOutputBuffer(info, 10000)
-                    if (ox < 0) continue
-                    if (info.size > 0) {
-                        val e = encoder ?: run {
-                            val fmt = c.outputFormat
-                            val channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                            if (channels !in 1..2) throw IOException("Channels: $channels")
-                            if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING) && fmt.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) throw IOException("PCM")
-                            Encoder(fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE), channels, rate, out).also { encoder = it }
-                        }
-                        e.push(c.getOutputBuffer(ox)!!)
-                        frames++
-                        if (length > 0) { val p = (info.presentationTimeUs * 100 / length).toInt().coerceIn(0, 100); if (p != shown) { shown = p; progress(p) } }
-                    }
-                    c.releaseOutputBuffer(ox, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        while (true) {
+            if (stopped()) throw InterruptedIOException()
+            if (!eos) {
+                val ix = c.dequeueInputBuffer(10000)
+                if (ix >= 0) {
+                    val n = ex.readSampleData(c.getInputBuffer(ix)!!, 0)
+                    eos = n < 0
+                    c.queueInputBuffer(ix, 0, n.coerceAtLeast(0), ex.sampleTime.coerceAtLeast(0), if (eos) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                    if (!eos) ex.advance()
                 }
-                if (frames == 0) throw IOException("No sound")
-            } finally { encoder?.close() }
+            }
+            val ox = c.dequeueOutputBuffer(info, 10000)
+            if (ox < 0) continue
+            if (info.size > 0) {
+                val format = c.outputFormat
+                if (format.containsKey(MediaFormat.KEY_PCM_ENCODING) && format.getInteger(MediaFormat.KEY_PCM_ENCODING) != AudioFormat.ENCODING_PCM_16BIT) throw IOException("PCM")
+                consume(format, c.getOutputBuffer(ox)!!, info.presentationTimeUs, length)
+                frames++
+            }
+            c.releaseOutputBuffer(ox, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        complete = true
+        if (frames == 0) throw IOException("No sound")
     } finally {
         codec?.release()
         ex.release()
-        if (!complete) target.delete()
     }
 }
 

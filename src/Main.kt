@@ -194,7 +194,11 @@ class Main : ComponentActivity() {
         sync()
     }
 
+    var screenVisible by mutableStateOf(false)
+        private set
+    override fun onStart() { super.onStart(); screenVisible = true }
     override fun onStop() {
+        screenVisible = false
         super.onStop()
         val c = controller
         if (!Hub.privateMode && c?.currentMediaItem != null) Hub.prefs.edit().putString("last", Now.id).putLong("pos", c.currentPosition).apply()
@@ -204,7 +208,7 @@ class Main : ComponentActivity() {
     override fun onUserLeaveHint() { super.onUserLeaveHint(); if (Build.VERSION.SDK_INT < 31 && Ui.player && Now.track.video && Now.playing) shrink() }
     private fun shape() = PictureInPictureParams.Builder().setAspectRatio(Rational((Now.ratio.coerceIn(.42f, 2.39f) * 1000).toInt(), 1000))
     fun shrink() { runCatching { enterPictureInPictureMode(shape().build()) }.onFailure { Hub.say("Mali prozor nije dostupan") } }
-    /** Leaving a playing video keeps it visible in a small window. */
+    /** Leaving a playing video keeps it screenVisible in a small window. */
     fun autoShrink(on: Boolean) { if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(shape().setAutoEnterEnabled(on).build()) } }
 
     // ---- Playback ----
@@ -244,9 +248,14 @@ class Main : ComponentActivity() {
         tracks.take(300).map { it.item() }.chunked(100).forEachIndexed { i, part -> if (next) c.addMediaItems(c.currentMediaItemIndex + 1 + i * 100, part) else c.addMediaItems(part) }
         Hub.say("Dodato u red")
     }
-    /** Opens the format choice for one item or for many. */
     fun download(items: List<Pipes.Entry>) {
-        if (items.size == 1 && items[0].kind == "Snimak") Ui.source = items[0] else Ui.bulk = Batch("", items)
+        askNotifications()
+        quickSave(items, wishes[Hub.defaultFormat])
+        Pick.clear()
+    }
+    fun downloadView(view: Finder.View) {
+        askNotifications()
+        saveView(view, wishes[Hub.defaultFormat])
     }
     fun remember(e: Pipes.Entry) = Hub.run { if (e.image.isNotEmpty() || e.author.isNotEmpty()) update(e.url) { it.copy(artist = e.author, image = e.image, scanned = true) } }
     fun playOnline(e: Pipes.Entry, video: Boolean, queue: List<Pipes.Entry> = listOf(e)) {
@@ -296,9 +305,10 @@ class Main : ComponentActivity() {
                 if (bar.showSnackbar(text(n.text), n.action?.let { text(it) }, duration = if (n.action != null) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) n.run()
             }
         }
-        LaunchedEffect(controller, Now.playing) {
+        LaunchedEffect(controller, Now.playing, screenVisible, Ui.player) {
+            if (!screenVisible) return@LaunchedEffect
             val c = controller ?: return@LaunchedEffect
-            while (true) { Now.position = c.currentPosition.coerceAtLeast(0); if (!Now.playing) break; delay(400) }
+            while (true) { Now.position = c.currentPosition.coerceAtLeast(0); if (!Now.playing) break; delay(if (Ui.player) 350L else 1000L) }
         }
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current

@@ -232,6 +232,10 @@ public final class Pipes {
  /** Finds the wanted quality again with a fresh address, or the closest one of the same kind. */
  public static Choice again(List<Choice> all,String key){
   if(key.equals(ANY_SOUND))return sound(all);
+  if(key.equals("auto:m4a")||key.equals("auto:opus")){
+   for(Choice c:all)if(!c.video&&key.equals("auto:"+c.ext))return c;
+   return sound(all);
+  }
   if(key.startsWith("auto:v:"))return picture(all,Integer.parseInt(key.substring(7)));
   Choice near=null;
   boolean video=key.startsWith("v");

@@ -37,6 +37,9 @@ public class PipesTest{
   var hd=new Pipes.Choice("","https://e.org/1","mp4",true,false,1080,a);
   var sd=new Pipes.Choice("","https://e.org/4","mp4",true,false,480,a);
   var all=List.of(big,hd,sd,o,a);
+  assertSame(o,Pipes.again(all,"auto:opus"));
+  assertSame(a,Pipes.again(List.of(m,o,a),"auto:m4a"));
+  assertSame(a,Pipes.again(List.of(a),"auto:opus"));
   assertSame(a,Pipes.again(all,Pipes.ANY_SOUND));assertSame(m,Pipes.again(List.of(o,a,m),Pipes.ANY_SOUND));
   assertSame(hd,Pipes.again(all,Pipes.anyPicture(1080)));assertSame(sd,Pipes.again(all,Pipes.anyPicture(720)));
   assertSame("nothing small enough",big,Pipes.again(List.of(big,o),Pipes.anyPicture(480)));

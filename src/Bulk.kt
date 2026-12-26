@@ -9,13 +9,14 @@ import androidx.compose.ui.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private const val MOST = 500
+const val MOST = 500
 val wishes = listOf(
     Wish(Pipes.ANY_SOUND, "MP3 192 kbps", mp3 = true),
-    Wish(Pipes.ANY_SOUND, "M4A"),
+    Wish("auto:m4a", "M4A"),
     Wish(Pipes.anyPicture(1080), "Video 1080p", video = true),
     Wish(Pipes.anyPicture(720), "Video 720p", video = true),
     Wish(Pipes.anyPicture(480), "Video 480p", video = true),
+    Wish("auto:opus", "Opus"),
 )
 
 /** SoundCloud and Bandcamp have no video. */
@@ -33,8 +34,8 @@ class Batch(val title: String, val items: List<Pipes.Entry>?)
     val items = remember(view) { view.items.filter { it.kind == "Snimak" || it.kind == "Podcast" }.take(MOST) }
     val podcast = items.all { it.kind == "Podcast" }
     val offered = remember(items) { offered(items) }
-    var chosen by remember { mutableIntStateOf(Hub.prefs.getInt("bulk", 0)) }
-    val wish = if (podcast) Wish("", "Fajl") else offered.getOrElse(chosen) { offered[0] }
+    var chosen by remember { mutableIntStateOf(Hub.defaultFormat) }
+    val wish = if (podcast) Wish("", "Fajl") else wishes.getOrNull(chosen)?.takeIf { it in offered } ?: wishes[1]
     var flipped by remember { mutableStateOf(setOf<String>()) }
     var list by remember { mutableStateOf(view.kind == "Lista") }
     fun kept(e: Pipes.Entry) = Downloads.saved(e.url, wish.video && e.kind != "Podcast")
@@ -45,7 +46,7 @@ class Batch(val title: String, val items: List<Pipes.Entry>?)
 
     Sheet(close, if (batch.items == null) "Preuzmi listu" else "Preuzmi izabrano") {
         if (view.title.isNotBlank()) Hint(view.title, Modifier.padding(horizontal = 20.dp))
-        if (!podcast) Chips(Modifier.padding(vertical = 6.dp)) { offered.forEachIndexed { i, w -> Chip(w.label, w == wish) { chosen = i; Hub.prefs.edit().putInt("bulk", i).apply() } } }
+        if (!podcast) Chips(Modifier.padding(vertical = 6.dp)) { offered.forEach { w -> Chip(w.label, w == wish) { chosen = wishes.indexOf(w) } } }
         Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val seconds = items.filter { it.url in on }.sumOf { it.seconds.coerceAtLeast(0) }
             val about = if (podcast || wish.video || seconds == 0L) "" else " • ~" + size(seconds * (if (wish.mp3) 24_000 else 16_000))

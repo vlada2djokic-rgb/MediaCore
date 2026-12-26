@@ -129,7 +129,7 @@ private fun Pipes.Entry.track() = Track(url, title, if (kind == "Snimak") "Inter
         when {
             view == null -> Suggestions(address)
             else -> {
-                if (view.url.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if ((view.kind == "Kanal" || view.kind == "RSS") && view.items.isNotEmpty()) Follows.find(view.url).let { f -> Tool(if (f == null) Icons.BellEmpty else Icons.Bell, "Prati", tint = if (f == null) MaterialTheme.colorScheme.onSurface else accent) { Ui.follow = view } }; if (view.items.any { it.kind == "Snimak" || it.kind == "Podcast" }) Tool(Icons.Download, "Preuzmi listu") { Ui.bulk = Batch(view.title, null) }; if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
+                if (view.url.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if ((view.kind == "Kanal" || view.kind == "RSS") && view.items.isNotEmpty()) Follows.find(view.url).let { f -> Tool(if (f == null) Icons.BellEmpty else Icons.Bell, "Prati", tint = if (f == null) MaterialTheme.colorScheme.onSurface else accent) { Ui.follow = view } }; if (view.items.any { it.kind == "Snimak" || it.kind == "Podcast" }) { Tool(Icons.Download, "Preuzmi listu") { downloadView(view) }; Tool(Icons.More, "Opcije") { Ui.bulk = Batch(view.title, null) } }; if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
                 when {
                     Finder.busy -> Waiting()
                     Finder.failed -> Empty(Icons.Retry, "Izvor trenutno ne odgovara", "Proveri internet pa pokušaj ponovo.", "Pokušaj ponovo") { Finder.retry() }
@@ -176,8 +176,7 @@ private fun Pipes.Entry.track() = Track(url, title, if (kind == "Snimak") "Inter
         }
         if (Pick.active) return@Row
         when (e.kind) {
-            "Snimak" -> Tool(Icons.Download, "Preuzmi") { Ui.source = e }
-            "Podcast" -> Tool(Icons.Download, "Preuzmi") { askNotifications(); Downloads.add(e.url, e.title, e.author, e.image, null); Hub.say("Dodato u preuzimanja", "Prikaži") { Ui.page = 2 } }
+            "Snimak", "Podcast" -> Tool(Icons.Download, "Preuzmi") { download(listOf(e)) }
         }
         if (e.kind in playable) Tool(Icons.More, "Opcije", tint = muted) { if (e.kind == "Snimak") Ui.source = e else { remember(e); Ui.options = e.track() } }
         else Tool(Icons.Bookmark, "Sačuvaj obeleživač", tint = muted) { bookmark(e) }

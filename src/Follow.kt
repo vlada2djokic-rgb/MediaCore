@@ -21,7 +21,7 @@ import org.json.*
 
 /**
  * A followed channel or podcast.
- * @param save what to do with new items: -1 only tells about them, otherwise the format from [wishes]
+ * @param save what to do with new items: -1 notifications, -2 global preference, otherwise an explicit [wishes] override
  * @param seen marks of the items that are already known
  * @param fresh new items the user has not opened yet
  */
@@ -69,7 +69,7 @@ object Follows {
     fun plan() {
         val jobs = Hub.app.getSystemService(JobScheduler::class.java)
         if (all.isEmpty()) { jobs.cancel(JOB); return }
-        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(Hub.app, FollowJob::class.java)).setPeriodic(6 * 3600_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
+        if (jobs.getPendingJob(JOB)?.isRequireBatteryNotLow != true) jobs.schedule(JobInfo.Builder(JOB, ComponentName(Hub.app, FollowJob::class.java)).setRequiresBatteryNotLow(true).setPeriodic(6 * 3600_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
     }
 
     /** Asks every source for its list. Returns what is new, or null when no source answered. New items go into the download queue when the user chose so. */
@@ -94,7 +94,8 @@ object Follows {
                 change(f.url) { it.copy(seen = if (f.kind == "RSS") marks.toSet() else (marks + it.seen).take(400).toSet(), fresh = (new + it.fresh).distinctBy { e -> e.url }.take(30)) }
                 if (new.isEmpty()) continue
                 out += now to new
-                if (now.save >= 0) Downloads.addAll(new.take(30), wishes.getOrElse(now.save) { wishes[0] }, "")
+                if (now.save == -2) Downloads.addAll(new.take(30), wishes[Hub.defaultFormat], "", quick = true)
+                else if (now.save >= 0) Downloads.addAll(new.take(30), wishes.getOrElse(now.save) { wishes[0] }, "")
                 delay(400)
             }
             if (answers > 0) Hub.prefs.edit().putLong("followed", System.currentTimeMillis()).apply()
@@ -188,9 +189,12 @@ class FollowJob : JobService() {
     if (f != null) {
         Hint("Kad izađe nešto novo", Modifier.padding(20.dp, 8.dp))
         Chips {
-            Chip("Samo obavesti", f.save < 0) { Follows.change(f.url) { it.copy(save = -1) } }
+            Chip("Samo obavesti", f.save == -1) { Follows.change(f.url) { it.copy(save = -1) } }
             if (f.kind == "RSS") Chip("Preuzmi", f.save >= 0) { Follows.change(f.url) { it.copy(save = 0) } }
-            else offered(view.items).forEach { w -> val i = wishes.indexOf(w); Chip(w.label, f.save == i) { Follows.change(f.url) { it.copy(save = i) } } }
+            else {
+                Chip(label("Podrazumevano", "Default") + " · " + wishes[Hub.defaultFormat].label, f.save == -2) { Follows.change(f.url) { it.copy(save = -2) } }
+                offered(view.items).forEach { w -> val i = wishes.indexOf(w); Chip(w.label, f.save == i) { Follows.change(f.url) { it.copy(save = i) } } }
+            }
         }
         Hint("Provera je nekoliko puta dnevno. Vreme bira Android, da bi štedeo bateriju.", Modifier.padding(20.dp, 10.dp))
     }

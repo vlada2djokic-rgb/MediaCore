@@ -69,7 +69,7 @@ object Daily {
     fun add(ms: Long) {
         val today = LocalDate.now()
         val key = "day:$today"
-        Hub.prefs.edit().putLong(key, Hub.prefs.getLong(key, 0) + ms).apply()
+        Hub.prefs.edit().putLong(key, Hub.prefs.getLong(key, 0) + ms).putLong("elapsed", Hub.elapsed).apply()
         tick++
     }
 }

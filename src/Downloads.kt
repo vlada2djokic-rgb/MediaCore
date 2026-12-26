@@ -8,7 +8,10 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.net.wifi.WifiManager
+import android.net.Network
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.os.*
 import android.provider.MediaStore
 import androidx.compose.runtime.mutableStateListOf
@@ -72,28 +75,33 @@ object Downloads {
     /** A finished or waiting download of the same item, whatever its format. */
     fun saved(source: String, video: Boolean) = jobs.find { it.source == source && it.video == video && it.stage != Stage.FAILED }
 
+    private val pending = mutableSetOf<Pair<String, Boolean>>()
+
     /**
      * Adds many items at once. Their formats are looked up later, one by one, from the [wish].
      * @param list library playlist for the finished files, or empty
      */
-    fun addAll(items: List<Pipes.Entry>, wish: Wish, list: String) {
+    fun addAll(items: List<Pipes.Entry>, wish: Wish, list: String, quick: Boolean = false): Int {
         val now = System.currentTimeMillis()
         val sources = items.mapTo(HashSet()) { it.url }
         // A podcast episode is a ready file, also when it is chosen together with videos.
         val file = Wish("", "Fajl")
-        val fresh = items.map { it to if (it.kind == "Podcast") file else wish }
-            .filter { (e, w) -> jobs.none { it.source == e.url && it.video == w.video && it.stage != Stage.DONE && it.stage != Stage.FAILED } }
+        val fresh = items.distinctBy { it.url }.map { it to if (it.kind == "Podcast") file else if (quick) preference(it, wish) else wish }
+            .filter { (e, w) -> jobs.none { it.source == e.url && it.video == w.video && it.stage != Stage.FAILED &&
+                (it.stage != Stage.DONE || quick && sameFormat(it, w)) } && pending.add(e.url to w.video) }
             .map { (e, w) -> Download(0, e.url, w.key, e.title.ifBlank { "Snimak" }.trim(), e.author, e.image, w.label, w.video, w.mp3, now, list = list) }
-        if (fresh.isEmpty()) return
+        if (fresh.isEmpty()) return 0
         Hub.scope.launch {
             jobs.filter { j -> j.stage == Stage.FAILED && j.source in sources && fresh.any { it.source == j.source && it.video == j.video } }.forEach { drop(it) }
             val ids = withContext(Hub.disk) {
                 runCatching { Catalog.get(Hub.app).let { db -> db.runInTransaction(java.util.concurrent.Callable { fresh.map { db.entries().put(it.row()) } }) } }.getOrNull()
             }
+            fresh.forEach { pending.remove(it.source to it.video) }
             if (ids == null) { Hub.say("Upis nije uspeo. Proveri slobodan prostor."); return@launch }
             jobs.addAll(fresh.mapIndexed { i, d -> d.copy(id = ids[i]) })
             DownloadService.start(Hub.app)
         }
+        return fresh.size
     }
     fun pauseAll(only: (Download) -> Boolean = { it.active }) = jobs.filter(only).forEach { pause(it.id) }
     fun resumeAll() {
@@ -164,19 +172,38 @@ class DownloadService : Service() {
     override fun onDestroy() { requeue(); scope.cancel(); getSystemService(NotificationManager::class.java).cancel(NOTE); super.onDestroy() }
 
     private lateinit var power: PowerManager.WakeLock
-    private lateinit var radio: WifiManager.WifiLock
 
     private suspend fun work() {
         while (!Hub.loaded) { if (Hub.failed) { finish(); return }; delay(100) }
         power = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MediaCore:download").apply { setReferenceCounted(false) }
-        @Suppress("DEPRECATION")
-        radio = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MediaCore:download").apply { setReferenceCounted(false) }
+
         // Two at a time: one can convert or join while the other downloads.
         try { coroutineScope { repeat(2) { launch { serve() } } } } finally { rest() }
         // A job added while the last one was finishing would otherwise wait for the next start.
         if (Downloads.next()?.stage == Stage.QUEUED) work() else { summary(); finish() }
     }
-    private fun rest() { if (power.isHeld) power.release(); if (radio.isHeld) radio.release() }
+    private fun rest() { if (power.isHeld) power.release() }
+
+    // React to connectivity, queue cancellation and Wi-Fi preference changes without polling.
+    private suspend fun awaitNetwork() = coroutineScope {
+        val net = getSystemService(ConnectivityManager::class.java)
+        val signal = MutableStateFlow(0)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { signal.value++ }
+            override fun onLost(network: Network) { signal.value++ }
+        }
+        val registered = runCatching { net.registerDefaultNetworkCallback(callback) }.isSuccess
+        val observer = launch {
+            snapshotFlow { Hub.wifi to (waiting() != null) }.collect { signal.value++ }
+        }
+        try {
+            if (registered) signal.first { online() || waiting() == null }
+            else while (!online() && waiting() != null) delay(30_000L)
+        } finally {
+            observer.cancel()
+            if (registered) runCatching { net.unregisterNetworkCallback(callback) }
+        }
+    }
     private suspend fun serve() {
         while (true) {
             val job = waiting() ?: return
@@ -185,12 +212,12 @@ class DownloadService : Service() {
                 if (job.stage != Stage.WAITING) Downloads.change(job.id) { it.copy(stage = Stage.WAITING) }
                 show(true)
                 // Give up after 15 minutes. The queue continues when the app is opened again.
-                withTimeoutOrNull(15 * 60_000L) { while (!online() && waiting() != null) delay(1500) } ?: return
+                withTimeoutOrNull(15 * 60_000L) { awaitNetwork(); true } ?: return
                 continue
             }
-            power.acquire(6 * 3600_000L); radio.acquire()
+            if (!power.isHeld) power.acquire(6 * 3600_000L)
             busy.add(job.id)
-            try { run(job) } finally { busy.remove(job.id) }
+            try { run(job) } finally { busy.remove(job.id); if (busy.isEmpty()) rest() }
         }
     }
     /** Jobs still winding down after a pause. A quick resume must not start a second worker on the same files. */
@@ -231,6 +258,7 @@ class DownloadService : Service() {
             passing(error) && (tries[id] ?: 0) < 4 -> {
                 val n = (tries[id] ?: 0) + 1
                 tries[id] = n
+                if (busy.size == 1) rest()
                 delay(2500L * n)
                 if (Downloads.find(id)?.stage.let { it == Stage.RUNNING || it == Stage.JOINING }) Downloads.change(id) { it.copy(stage = if (online()) Stage.QUEUED else Stage.WAITING, speed = 0) }
                 if (!online()) tries.remove(id)
@@ -378,10 +406,10 @@ private class Task(val context: Context, val job: Download, val stopped: () -> B
         var type = ext
         val out = file("out")
         when {
-            job.mp3 -> { transcode(context, Uri.fromFile(result), out, 192, job.title, job.author, image, stopped) { p -> report(Progress(p.toLong(), 100, 0, true)) }; result = out; type = "mp3" }
+            job.mp3 && ext != "mp3" -> { transcode(context, Uri.fromFile(result), out, 192, job.title, job.author, image, stopped) { p -> report(Progress(p.toLong(), 100, 0, true)) }; result = out; type = "mp3" }
             picture != null && sound != null -> { Mux.join(picture, sound, out, ext, stopped); result = out }
             // A plain container opens in every player. If the phone cannot rewrite it, keep the original.
-            !job.direct -> {
+            !job.direct && ext != "mp3" -> {
                 val target = if (ext == "opus" && Build.VERSION.SDK_INT >= 29) "ogg" else if (ext == "opus") "webm" else ext
                 val done = runCatching { if (job.video) Mux.join(result, null, out, target, stopped) else Mux.join(null, result, out, target, stopped) }
                 if (stopped()) throw InterruptedIOException()
@@ -414,7 +442,7 @@ private class Task(val context: Context, val job: Download, val stopped: () -> B
             val control = control { _, _ -> }
             var choice = Pipes.again(media.save, wish)
             if (wish.startsWith("auto:")) choice?.let { wish = it.key(); pin(it) }
-            if (attempt >= 3 || choice == null) media.play.firstOrNull { it.hls && it.video }?.let { choice = fetch.adaptive(it.url, wish.removePrefix("auto:"), control) ?: choice }
+            if (attempt >= 3 || choice == null) media.play.firstOrNull { it.hls && it.video }?.let { choice = fetch.adaptive(it.url, if (wish == "auto:opus" || wish == "auto:m4a") "a" else wish.removePrefix("auto:"), control) ?: choice }
             val pick = choice ?: throw Fetch.Unsupported(if (media.save.isEmpty()) "Live stream" else "No stream")
             try {
                 var base = 0L
@@ -440,7 +468,7 @@ private class Task(val context: Context, val job: Download, val stopped: () -> B
     }
     private fun tell(done: Long, total: Long) {
         val now = SystemClock.elapsedRealtime()
-        if (now - told < 250) return
+        if (now - told < 600) return
         told = now
         if (markTime == 0L || done < mark) { mark = done; markTime = now }
         else if (now - markTime > 1500) { speed = (done - mark) * 1000 / (now - markTime); mark = done; markTime = now }

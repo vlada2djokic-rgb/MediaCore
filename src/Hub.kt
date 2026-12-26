@@ -74,6 +74,7 @@ object Hub {
     var dark by mutableStateOf(false)
     /** "dark", "light" or "auto", which follows the phone. */
     var look by mutableStateOf("dark")
+    var defaultFormat by mutableIntStateOf(0)
     var wifi by mutableStateOf(false)
     var level by mutableStateOf(true)
     /** Look up lyrics when the lyrics page opens. */
@@ -99,6 +100,7 @@ object Hub {
         english = prefs.getBoolean("english", false)
         dark = prefs.getBoolean("dark", false)
         look = prefs.getString("look", "dark")!!
+        defaultFormat = prefs.getInt("downloadFormat", prefs.getInt("bulk", 0)).coerceIn(wishes.indices)
         wifi = prefs.getBoolean("wifi", false)
         elapsed = prefs.getLong("elapsed", 0)
         level = prefs.getBoolean("level", true)

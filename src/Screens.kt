@@ -200,7 +200,7 @@ import kotlinx.coroutines.withContext
 
             }
             Button({ link = true }, Modifier.fillMaxWidth().padding(horizontal = 18.dp)) { Icon(Icons.Add, null); Text(text("Dodaj link")) }
-            Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; Hub.prefs.edit().putBoolean("wifi", Hub.wifi).apply(); Downloads.kick() }
+            Line(Icons.Download, "Samo Wi-Fi", wishes[Hub.defaultFormat].label, trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; Hub.prefs.edit().putBoolean("wifi", Hub.wifi).apply(); Downloads.kick() }
         }
         if (active.isNotEmpty()) item {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

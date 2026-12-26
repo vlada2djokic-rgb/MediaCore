@@ -1,12 +1,18 @@
-# MediaCore 2.0.0
+# MediaCore 2.1.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 16. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 17. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+
+## Novo u verziji 2.1
+
+- Podešavanja → Format preuzimanja. Izbor važi za strelice uz rezultate, izabrane stavke i liste. Ponuđeni su MP3 192 kbps, M4A, Opus i video 480p, 720p ili 1080p. Početni izbor je raniji format za grupe, odnosno MP3 na novoj instalaciji. Izvorni MP3 se ne kodira ponovo. Kad nema traženog kvaliteta ili kodeka koristi se dostupan format. Audio izvori bez videa daju zvuk. Direktni fajlovi i podkasti zadržavaju izvorni format. Tri tačke nude ručni izbor. Za praćene kanale postoji i opcija „Podrazumevano“ uz posebne izbore po kanalu.
+- Talas prikazuje izmerenu jačinu dekodiranog zvuka kroz vreme. Tačke prikazuju još neobrađene delove. Za lokalne pesme do 15 minuta otvoren plejer može unapred da izračuna ceo talas i zadrži ga u memoriji. U režimu štednje baterije, na mreži, za video i duge snimke prikaz se popunjava tokom reprodukcije. Za radio se prikazuje poslednjih nekoliko sekundi. Mikrofon se ne koristi.
+- Reprodukcija lokalnih fajlova ne drži Wi-Fi aktivnim. Napredak na ekranu se ne osvežava kad aplikacija nije vidljiva. Red čeka obaveštenje Androida o povratku mreže, a periodična provera kanala se odlaže kad je baterija pri kraju.
 
 ## Novo u verziji 2.0
 
-Sve opcije su besplatne. Razvojna grana je `Dizajn4MediaCore`.
+Sve opcije su besplatne. Kod je razvijan na grani `Dizajn4MediaCore`.
 
-- Na početnoj su prečice za pametne liste, radio, podkaste i statistiku. U plejeru prevuci omot za promenu pesme, dodirni izvođača za albume u biblioteci ili prevuci po traci za premotavanje. Talas je stilizovan prikaz napretka, nije analiza amplitude.
+- Na početnoj su prečice za pametne liste, radio, podkaste i statistiku. U plejeru prevuci omot za promenu pesme, dodirni izvođača za albume u biblioteci ili prevuci po traci za premotavanje.
 - Biblioteka → Pametne. Napravi listu ili prilagodi predlog. Svi izabrani uslovi važe zajedno. „Nikad“ bira stavke bez zabeleženog slušanja, a „90+ dana“ prethodno slušane stavke. Lista se preračunava pri otvaranju i izmenama. Red koji već svira se ne menja. Ikona olovke otvara izmenu ili brisanje pravila. Rezervna kopija uključuje pravila. Pri vraćanju prednost ima istoimeno pravilo na telefonu.
 - Za grupnu izmenu oznaka dugo pritisni stavku, izaberi ostale, pa Još → Uredi oznake. Menjaju se samo podaci u biblioteci.
 - Statistika prikazuje poslednjih sedam dana ili dvanaest meseci, od instalacije verzije 2.0. Dodirni stubić za trajanje. Ukupno vreme i najčešće slušani izvođači obuhvataju i starija slušanja.
@@ -30,8 +36,8 @@ APK je u odeljku Releases.
 
 - **Početna**: nastavak slušanja, prečice (Omiljeno, Tvoj miks, Preuzeto, Započeto), nedavno slušano i preporuke.
 - **Izbor više stavki**: dug pritisak na stavku, pa dodir za ostale. Drugi dug pritisak bira sve između. Radi u pretrazi, biblioteci, preuzimanjima i na početnoj. Izabrano se odjednom preuzima, pušta, deli, dodaje u plejlistu ili briše.
-- **Pretraga**: YouTube, YouTube Music (samo zvanične pesme), SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate. Zvonce u zaglavlju kanala ili podcasta uključuje praćenje: Android nekoliko puta dnevno proverava ima li nečeg novog, a novo može i samo da se preuzme.
-- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Cela plejlista, kanal ili podcast preuzima se strelicom u zaglavlju liste: izabereš format i stavke, a već preuzete se preskaču. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
+- **Pretraga**: YouTube, YouTube Music (samo zvanične pesme), SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica odmah preuzima u podešenom formatu, a tri tačke otvaraju dodatne opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate. Zvonce u zaglavlju kanala ili podcasta uključuje praćenje: Android nekoliko puta dnevno proverava ima li nečeg novog, a novo može i samo da se preuzme.
+- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Strelica u zaglavlju preuzima plejlistu do 500 stavki, odnosno učitane snimke kanala ili epizode podkasta. Već preuzete stavke istog formata se preskaču. Za ručni izbor koristi tri tačke. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
 - **Biblioteka**: kartice Sve, Plejliste, Video i Preuzeto. Pod „Još“ su istorija, statistika, mogući duplikati i ostale liste. Znak plus dodaje foldere, fajlove i plejliste (M3U, Spotify). Svaka plejlista ima svoju stranicu, a izvoz i brisanje su u njenim opcijama. Pretraga radi i bez kvačica. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
 - **Plejer**: boja prati omot. Prevlačenje malog plejera levo ili desno menja pesmu. Tu su red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
 - **Izgled**: tamna ili svetla tema, ili kao na telefonu. Bira se u Podešavanjima.
