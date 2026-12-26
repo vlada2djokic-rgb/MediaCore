@@ -1,0 +1,30 @@
+PASS en-US title
+PASS en-US short_description
+PASS en-US full_description
+PASS en-US changelogs/19
+PASS en-US screenshots
+PASS fastlane\metadata\android\en-US\images\icon.png
+PASS fastlane\metadata\android\en-US\images\phoneScreenshots\1.png
+PASS fastlane\metadata\android\en-US\images\phoneScreenshots\2.png
+PASS fastlane\metadata\android\en-US\images\phoneScreenshots\3.png
+PASS fastlane\metadata\android\en-US\images\phoneScreenshots\4.png
+PASS sr title
+PASS sr short_description
+PASS sr full_description
+PASS sr changelogs/19
+PASS sr screenshots
+PASS fastlane\metadata\android\sr\images\icon.png
+PASS fastlane\metadata\android\sr\images\phoneScreenshots\1.png
+PASS fastlane\metadata\android\sr\images\phoneScreenshots\2.png
+PASS fastlane\metadata\android\sr\images\phoneScreenshots\3.png
+PASS fastlane\metadata\android\sr\images\phoneScreenshots\4.png
+PASS production digest
+PASS production signer
+PASS package MediaCore-2.2.1.apk
+PASS zip MediaCore-2.2.1.apk
+PASS package MediaCore-release-unsigned.apk
+PASS zip MediaCore-release-unsigned.apk
+PASS permission parity
+PASS identical uncompressed payload outside META-INF []
+{'tests': 65, 'skipped': 4, 'errors': 0, 'failures': 0}
+PASS unit tests

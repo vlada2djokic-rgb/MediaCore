@@ -1,0 +1,1 @@
+Online songs now buffer according to network type. The waveform shows buffered progress. The player can prepare the next song and reuse up to 500 MB of cached audio.

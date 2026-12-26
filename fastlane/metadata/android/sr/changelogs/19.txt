@@ -1,0 +1,1 @@
+Bafer se prilagođava mreži. Talas prikazuje učitani deo pesme. Plejer priprema sledeću pesmu i može da sačuva do 500 MB zvuka u kešu.

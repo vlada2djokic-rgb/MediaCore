@@ -1,0 +1,9 @@
+Slušaj muziku sa telefona, radio i podkaste, gledaj video ili pretraži podržane internet servise. Za probu pusti ugrađenu pesmu Aurora. Prijava nije potrebna.
+
+• Kreiraj plejliste prema pravilima i pregledaj statistiku slušanja.
+• Izaberi jedan od četiri prikaza talasa, podesi ekvilajzer i tajmer.
+• Prati učitavanje pesme i nastavi duže snimke tamo gde si stao.
+• Uvezi M3U liste i sačuvaj rezervnu kopiju biblioteke.
+• Preuzimaj samo snimke za koje imaš dozvolu.
+
+Onlajn funkcije kontaktiraju spoljne servise i tokom privatnog slušanja. Aplikacija može ponuditi ažuriranje preko GitHuba. Bez pretplate i reklama.
