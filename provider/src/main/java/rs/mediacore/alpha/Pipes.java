@@ -92,8 +92,22 @@ public final class Pipes {
  }
  private static boolean ready;
  private static synchronized void init(){if(!ready){NewPipe.init(new Net());ready=true;}}
- static List<Entry> collect(List<? extends InfoItem> source){return collect(source,32);}
- static List<Entry> collect(List<? extends InfoItem> source,int limit){
+ /** One page of results. {@link #more} loads the next one and is null at the end. */
+ public static final class Found{
+  public final String name;
+  public final List<Entry> items;
+  public final More more;
+  public Found(String n,List<Entry> i,More m){name=n==null?"":n;items=i;more=m;}
+ }
+ public interface More{Found load()throws Exception;}
+ private interface Pager{ListExtractor.InfoItemsPage<? extends InfoItem> load(Page page)throws Exception;}
+ private static Found page(String name,List<? extends InfoItem> items,Page next,Pager pager){
+  return new Found(name,collect(items),!Page.isValid(next)?null:()->{
+   var p=pager.load(next);
+   return page(name,p.getItems(),p.getNextPage(),pager);
+  });
+ }
+ static List<Entry> collect(List<? extends InfoItem> source){
   Map<String,Entry> map=new LinkedHashMap<>();
   for(InfoItem i:source){
    if(!valid(i.getUrl()))continue;
@@ -102,11 +116,17 @@ public final class Pipes {
    String image="";
    for(Image im:i.getThumbnails())if(valid(im.getUrl())){image=im.getUrl();if(im.getWidth()>=180)break;}
    map.put(i.getUrl(),new Entry(i.getName(),i.getUrl(),type,i instanceof StreamInfoItem?((StreamInfoItem)i).getUploaderName():"",image,i instanceof StreamInfoItem?((StreamInfoItem)i).getDuration():-1));
-   if(map.size()>=limit)break;
   }
   return new ArrayList<>(map.values());
  }
- public static List<Entry> search(String provider,String query)throws Exception{
+ /** What a page address holds: Snimak, Kanal or Lista. Works without the network. */
+ public static String kind(String url){
+  init();
+  try{
+   switch(NewPipe.getServiceByUrl(url).getLinkTypeByUrl(url)){case CHANNEL:return "Kanal";case PLAYLIST:return "Lista";default:return "Snimak";}
+  }catch(Exception e){return "Snimak";}
+ }
+ public static Found search(String provider,String query)throws Exception{
   init();
   StreamingService s;
   switch(provider){
@@ -115,14 +135,22 @@ public final class Pipes {
    case "Bandcamp":s=ServiceList.Bandcamp;break;
    default:throw new IllegalArgumentException();
   }
-  var extractor=s.getSearchExtractor(query);extractor.fetchPage();return collect(SearchInfo.getInfo(extractor).getRelatedItems());
+  var extractor=s.getSearchExtractor(query);extractor.fetchPage();
+  SearchInfo info=SearchInfo.getInfo(extractor);
+  return page("",info.getRelatedItems(),info.getNextPage(),extractor::getPage);
  }
- public static List<Entry> open(Entry e)throws Exception{
+ public static Found open(Entry e)throws Exception{
   init();
-  if(e.kind.equals("Lista"))return collect(PlaylistInfo.getInfo(e.url).getRelatedItems(),100);
+  StreamingService service=NewPipe.getServiceByUrl(e.url);
+  if(e.kind.equals("Lista")){
+   PlaylistInfo list=PlaylistInfo.getInfo(service,e.url);
+   return page(list.getName(),list.getRelatedItems(),list.getNextPage(),p->PlaylistInfo.getMoreItems(service,e.url,p));
+  }
   ChannelInfo channel=ChannelInfo.getInfo(e.url);
-  if(channel.getTabs().isEmpty())return Collections.emptyList();
-  return collect(ChannelTabInfo.getInfo(NewPipe.getServiceByUrl(e.url),channel.getTabs().get(0)).getRelatedItems());
+  if(channel.getTabs().isEmpty())return new Found(channel.getName(),Collections.emptyList(),null);
+  var handler=channel.getTabs().get(0);
+  ChannelTabInfo tab=ChannelTabInfo.getInfo(service,handler);
+  return page(channel.getName(),tab.getRelatedItems(),tab.getNextPage(),p->ChannelTabInfo.getMoreItems(service,handler,p));
  }
  /** Everything the app needs to play or download one item. */
  public static final class Media{
@@ -146,8 +174,34 @@ public final class Pipes {
   for(Choice c:live?choices(info.getVideoStreams(),Collections.emptyList(),info.getAudioStreams()):save)if(c.sound==null)play.add(c);
   return new Media(info.getName(),info.getUploaderName(),image,info.getDuration(),play,save);
  }
+ /** Sound without conversion: a ready MP3, otherwise M4A, which every phone decodes. */
+ public static Choice sound(List<Choice> all){
+  Choice any=null,aac=null;
+  for(Choice c:all)if(!c.video){
+   if(c.ext.equals("mp3"))return c;
+   if(aac==null&&c.ext.equals("m4a"))aac=c;
+   if(any==null)any=c;
+  }
+  return aac!=null?aac:any;
+ }
+ /** Highest resolution up to the limit. MP4 comes first because H.264 plays on every phone. */
+ public static Choice picture(List<Choice> all,int limit){
+  Choice any=null,last=null;
+  for(Choice c:all)if(c.video){
+   last=c;
+   if(c.quality<1||c.quality>limit)continue;
+   if(c.ext.equals("mp4"))return c;
+   if(any==null)any=c;
+  }
+  return any!=null?any:last;
+ }
+ /** Wish used when a whole list is saved and the formats of its items are not known yet. */
+ public static final String ANY_SOUND="auto:a";
+ public static String anyPicture(int limit){return "auto:v:"+limit;}
  /** Finds the wanted quality again with a fresh address, or the closest one of the same kind. */
  public static Choice again(List<Choice> all,String key){
+  if(key.equals(ANY_SOUND))return sound(all);
+  if(key.startsWith("auto:v:"))return picture(all,Integer.parseInt(key.substring(7)));
   Choice near=null;
   boolean video=key.startsWith("v");
   int wanted=0;

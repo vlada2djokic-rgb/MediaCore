@@ -1,6 +1,6 @@
-# MediaCore 1.1.1
+# MediaCore 1.2.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 12. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 13. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Instalacija
 
@@ -19,10 +19,10 @@ APK je u odeljku Releases.
 ## Rad sa aplikacijom
 
 - **Početna**: nastavak slušanja, miks, nedavno slušano i preporuke.
-- **Pretraga**: YouTube, SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije.
-- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
+- **Pretraga**: YouTube, SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica otvara izbor formata za preuzimanje, a tri tačke ostale opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate.
+- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Cela plejlista, kanal ili podcast preuzima se strelicom u zaglavlju liste: izabereš format i stavke, a već preuzete se preskaču. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
 - **Biblioteka**: uvoz fajlova i foldera, pretraga bez kvačica, plejliste, M3U, istorija, statistika i mogući duplikati. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
-- **Plejer**: red, tekst pesme (TXT ili LRC sa vremenom), tajmer, brzina, ekvilajzer, ceo ekran i mali prozor.
+- **Plejer**: red, tekst pesme (TXT ili LRC sa vremenom), tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
 - **Rezervna kopija** čuva reference, liste, omiljeno i obeleživače, ali ne i same fajlove. Čuvaj je privatno.
 
 Dostupnost sadržaja zavisi od izvora. Zaštićen (DRM) sadržaj nije podržan i aplikacija ne zaobilazi provere izvora. Preuzimaj samo sadržaj za koji imaš dozvolu.
@@ -37,13 +37,14 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 | `src/Downloads.kt`, `Mux.kt`, `Convert.kt` | red preuzimanja, spajanje i MP3 |
 | `src/Streams.kt`, `Playback.kt` | adrese strimova i servis za reprodukciju |
 | `provider/.../Pipes.java`, `Fetch.java` | izvori i preuzimanje u delovima |
-| `src/Main.kt`, `Screens.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
+| `src/Leveler.kt`, `Updates.kt` | ujednačena jačina i ažuriranje |
+| `src/Bulk.kt`, `Main.kt`, `Screens.kt`, `Search.kt`, `Player.kt`, `Sheets.kt` | interfejs |
 
 ### Izdanje
 
 Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum. Čuvaj ga na još jednom mestu: bez njega nova verzija ne može da se instalira preko postojeće.
 
-U aplikaciji može da se unese HTTPS adresa JSON dokumenta sa poljima `versionCode` i `url` (isti host). Pre instalacije se proveravaju paket, verzija i sertifikat.
+Aplikacija jednom dnevno, ili na zahtev, proverava poslednje izdanje na GitHub-u. To može da se isključi u Podešavanjima. Pre instalacije se proveravaju paket, verzija i sertifikat. Test izdanje (`-test`) nema ovu proveru.
 
 ## Licence
 

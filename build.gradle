@@ -8,7 +8,7 @@ android {
  compileSdk 35
  compileOptions { coreLibraryDesugaringEnabled true;  sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
- defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 12; versionName '1.1.1' }
+ defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 13; versionName '1.2.0' }
  // The private key stays outside the project. Without it the release gets the development key and its own package name,
  // so it installs next to a signed MediaCore instead of conflicting with it.
  def keyFile = System.getenv('MEDIACORE_KEYSTORE')
@@ -33,6 +33,7 @@ dependencies {
  testImplementation 'junit:junit:4.13.2'
  testImplementation 'org.json:json:20240303'
 }
+tasks.withType(Test).configureEach { systemProperty 'live', project.hasProperty('live') }
 // Align Kotlin stdlib with the app compiler on Android.
 configurations.matching { it.name.endsWith('CompileClasspath') || it.name.endsWith('RuntimeClasspath') }.configureEach {
  resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'

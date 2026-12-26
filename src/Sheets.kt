@@ -87,10 +87,10 @@ import java.io.File
                     val audio = m.save.filter { !it.video }
                     val video = m.save.filter { it.video }
                     val ready = audio.firstOrNull { it.ext == "mp3" }
-                    val aac = ready ?: audio.firstOrNull { it.ext == "m4a" } ?: audio.firstOrNull()
-                    // 1080p H.264 plays on every phone. Higher resolutions are in the full list.
-                    val good = video.firstOrNull { it.quality in 1..1080 && it.ext == "mp4" } ?: video.firstOrNull()
-                    val small = video.firstOrNull { it.quality in 1..480 && it.ext == "mp4" && it != good }
+                    val aac = Pipes.sound(audio)
+                    // Higher resolutions are in the full list.
+                    val good = Pipes.picture(video, 1080)
+                    val small = Pipes.picture(video, 480)?.takeIf { it.quality in 1..480 && it != good }
                     if (aac != null) {
                         // Encoding an MP3 again would only lose quality.
                         if (ready == null) Option(Icons.Note, "MP3 • 192 kbps", text("Radi u svakom plejeru, uz naslov i sliku")) { save(e, aac, true); close() }
@@ -130,7 +130,7 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
 
 @Composable private fun Group(s: String) = Text(text(s), Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), style = MaterialTheme.typography.labelLarge, color = violet)
 @Composable fun Main.SettingsSheet(close: () -> Unit) = Sheet(close, "Podešavanja") {
-    var endpoint by remember { mutableStateOf(Hub.prefs.getString("updates", "")!!) }
+    var auto by remember { mutableStateOf(Hub.prefs.getBoolean("autoUpdate", true)) }
     fun flag(key: String, value: Boolean) = Hub.prefs.edit().putBoolean(key, value).apply()
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Group("Izgled")
@@ -138,19 +138,25 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Line(Icons.Lyrics, "English", trailing = { Switch(Hub.english, null) }) { Hub.english = !Hub.english; flag("english", Hub.english) }
         Group("Zvuk i reprodukcija")
         Line(Icons.Equalizer, "Ekvilajzer") { close(); Ui.studio = true }
+        LevelLine()
         Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; flag("wifi", Hub.wifi); Downloads.kick() }
         Group("Podaci")
         Line(Icons.Folder, "Rezervna kopija", "Čuva liste i veze do fajlova, ne i muziku") { createBackup(); close() }
         Line(Icons.Retry, "Vrati iz kopije", "Postojeće stavke ostaju") { pickBackup(); close() }
-        Group("Ažuriranje")
-        OutlinedTextField(endpoint, { endpoint = it.trim() }, Modifier.fillMaxWidth().padding(20.dp, 4.dp), label = { Text("HTTPS JSON") }, singleLine = true,
-            trailingIcon = { Tool(Icons.Check, "Gotovo") { if (endpoint.isBlank()) { Hub.prefs.edit().remove("updates").remove("release").apply(); Hub.release = "" } else if (link(endpoint) == endpoint) { Hub.prefs.edit().putString("updates", endpoint).apply(); checkUpdates(true) } else Hub.say("Unesi HTTPS adresu") } })
-        if (Hub.release.isNotEmpty()) Line(Icons.Download, "Preuzmi i instaliraj") { openRelease(); close() }
+        if (updatable) {
+            Group("Ažuriranje")
+            Line(Icons.Retry, "Proveri automatski", "Jednom dnevno, sa GitHub-a", trailing = { Switch(auto, null) }) { auto = !auto; flag("autoUpdate", auto) }
+            val release = Hub.release
+            if (release == null) Line(Icons.Search, "Proveri sada") { checkUpdates(true); close() }
+            else Line(Icons.Download, "Preuzmi i instaliraj", release.version) { openRelease(); close() }
+        }
         Group("O aplikaciji")
         Hint("MediaCore ${packageManager.getPackageInfo(packageName, 0).versionName} • GPLv3\nNewPipeExtractor v0.27.2 • GPLv3\nJump3r 1.0.5 • LGPL 2.1+\nMaterial Symbols • Apache 2.0", Modifier.padding(20.dp, 6.dp))
         TextButton({ web("https://repo.maven.apache.org/maven2/de/sciss/jump3r/1.0.5/") }, Modifier.padding(horizontal = 12.dp)) { Text("Jump3r") }
     }
 }
+
+@Composable private fun LevelLine() = Line(Icons.Speed, "Ujednačena jačina", "Tihe i glasne pesme zvuče približno isto", trailing = { Switch(Hub.level, null) }) { Hub.level = !Hub.level; Leveler.on = Hub.level; Hub.prefs.edit().putBoolean("level", Hub.level).apply() }
 
 @Composable fun Main.StudioSheet(close: () -> Unit) = Sheet(close, "Zvuk i reprodukcija") {
     val e = Playback.eq
@@ -165,6 +171,7 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         if (store) Hub.prefs.edit().apply { levels.forEachIndexed { i, v -> putInt("band$i", v.toInt()) }; putBoolean("eq", true) }.apply()
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        LevelLine()
         Group("Prelaz između pesama")
         Chips { listOf(0, 2, 4, 6).forEach { s -> Chip(if (s == 0) "Bez prelaza" else "$s s", cross == s) { cross = s; Hub.prefs.edit().putInt("cross", s).apply() } } }
         if (bands == 0) Hint("Pusti pesmu da bi ekvilajzer bio dostupan.", Modifier.padding(20.dp, 14.dp))
@@ -184,59 +191,5 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
                 }
             }
         }
-    }
-}
-
-// ---- Updates ----
-
-/** Compares with a release document chosen by the user: {"versionCode": 12, "url": "https://same-host/app.apk"}. */
-fun Main.checkUpdates(asked: Boolean) {
-    val endpoint = Hub.prefs.getString("updates", "")!!
-    if (!endpoint.startsWith("https://") || !asked && System.currentTimeMillis() - Hub.prefs.getLong("checked", 0) < 86_400_000) return
-    val mine = packageManager.getPackageInfo(packageName, 0).longVersionCode
-    Hub.scope.launch {
-        val found = withContext(Dispatchers.IO) {
-            runCatching {
-                val o = JSONObject(String(fetch(endpoint), Charsets.UTF_8))
-                val url = o.getString("url")
-                require(url.startsWith("https://") && Uri.parse(url).authority == Uri.parse(endpoint).authority)
-                if (o.getLong("versionCode") > mine) url else ""
-            }.getOrNull()
-        }
-        if (found != null) { Hub.release = found; Hub.prefs.edit().putString("release", found).putLong("checked", System.currentTimeMillis()).apply() }
-        if (asked) Hub.say(if (found == null) "Provera nije uspela" else if (found.isEmpty()) "Imaš najnoviju verziju" else "Dostupno je novo izdanje")
-    }
-}
-fun Main.openRelease() {
-    val address = Hub.release
-    if (!Uri.parse(address).path.orEmpty().endsWith(".apk", true)) { web(address); return }
-    if (Hub.busy) return
-    Hub.busy = true
-    Hub.status = text("Preuzimanje ažuriranja…")
-    Hub.scope.launch {
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val target = File(File(cacheDir, "updates").apply { mkdirs() }, "new.apk")
-                val c = java.net.URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
-                try {
-                    c.connectTimeout = 12000; c.readTimeout = 30000; c.instanceFollowRedirects = false
-                    require(c.responseCode == 200)
-                    c.inputStream.use { src -> target.outputStream().use { out -> var total = 0; val b = ByteArray(65536); while (true) { val n = src.read(b); if (n < 0) break; total += n; require(total < 180_000_000); out.write(b, 0, n) } } }
-                } finally { c.disconnect() }
-                val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
-                val current = packageManager.getPackageInfo(packageName, flags)
-                val next = packageManager.getPackageArchiveInfo(target.path, flags) ?: error("APK")
-                require(next.packageName == packageName && next.longVersionCode > current.longVersionCode)
-                val cert = current.signingInfo!!.apkContentsSigners.toSet()
-                // Android 9 does not report the archive certificate. The installer still refuses a different one.
-                val signer = next.signingInfo?.apkContentsSigners?.toSet()
-                require(cert.isNotEmpty() && (signer == cert || signer == null && android.os.Build.VERSION.SDK_INT < 29))
-                androidx.core.content.FileProvider.getUriForFile(Hub.app, "$packageName.updates", target)
-            }
-        }
-        Hub.busy = false
-        Hub.status = ""
-        result.onSuccess { uri -> runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Hub.say("Instalacija nije dostupna") } }
-            .onFailure { Hub.say("Preuzimanje ili provera potpisa nije uspela") }
     }
 }

@@ -14,7 +14,7 @@ import java.net.URL
 fun fetch(address: String): ByteArray {
     require(address.startsWith("https://"))
     val con = URL(address).openConnection() as javax.net.ssl.HttpsURLConnection
-    con.connectTimeout = 10000; con.readTimeout = 15000; con.setRequestProperty("User-Agent", "MediaCore/1.1 Android")
+    con.connectTimeout = 10000; con.readTimeout = 15000; con.setRequestProperty("User-Agent", "MediaCore Android")
     try {
         val out = java.io.ByteArrayOutputStream()
         con.inputStream.use { input -> val b = ByteArray(16384); while (true) { val n = input.read(b); if (n < 0) break; require(out.size() + n < 8_000_000); out.write(b, 0, n) } }
@@ -29,7 +29,7 @@ fun feed(xml: ByteArray, image: String = "", show: String = ""): List<Pipes.Entr
     x.setInput(xml.inputStream(), null)
     val items = mutableListOf<Pipes.Entry>()
     var active = false; var title = ""; var url = ""; var seconds = -1L; var cover = image
-    while (x.eventType != XmlPullParser.END_DOCUMENT && items.size < 200) {
+    while (x.eventType != XmlPullParser.END_DOCUMENT && items.size < 1000) {
         if (x.eventType == XmlPullParser.START_TAG) when {
             x.name == "item" -> { active = true; title = ""; url = ""; seconds = -1 }
             // A prefixed media:title or itunes:title must not replace the real one.
@@ -50,17 +50,19 @@ fun feed(xml: ByteArray, image: String = "", show: String = ""): List<Pipes.Entr
 }
 fun seconds(s: String): Long = s.trim().split(":").map { it.toLongOrNull() ?: return -1 }.fold(0L) { a, b -> a * 60 + b }
 
-fun online(kind: String, q: String): List<Pipes.Entry> {
+/** @param from number of results already read from the source */
+fun online(kind: String, q: String, from: Int = 0): Pipes.Found {
     val s = Uri.encode(q.trim())
-    fun JSONArray.each(make: (JSONObject) -> Pipes.Entry) = List(length()) { make(getJSONObject(it)) }.filter { it.url.startsWith("https://") }.distinctBy { it.url }
+    fun JSONArray.each(full: Int = Int.MAX_VALUE, make: (JSONObject) -> Pipes.Entry) = Pipes.Found("", List(length()) { make(getJSONObject(it)) }.filter { it.url.startsWith("https://") }.distinctBy { it.url },
+        if (length() < full) null else Pipes.More { online(kind, q, from + full) })
     fun safe(u: String) = u.takeIf { it.startsWith("https://") } ?: ""
     return when (kind) {
-        "Radio" -> JSONArray(json("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&is_https=true&limit=60&order=clickcount&reverse=true&name=$s"))
-            .each { Pipes.Entry(it.optString("name").trim(), it.optString("url_resolved"), "Radio", listOf(it.optString("country"), it.optString("tags").split(",").first()).filter { t -> t.isNotBlank() }.joinToString(" • "), safe(it.optString("favicon"))) }
-        "Podcast" -> JSONObject(json("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=30&term=$s")).getJSONArray("results")
+        "Radio" -> JSONArray(json("https://de1.api.radio-browser.info/json/stations/search?hidebroken=true&is_https=true&limit=60&offset=$from&order=clickcount&reverse=true&name=$s"))
+            .each(60) { Pipes.Entry(it.optString("name").trim(), it.optString("url_resolved"), "Radio", listOf(it.optString("country"), it.optString("tags").split(",").first()).filter { t -> t.isNotBlank() }.joinToString(" • "), safe(it.optString("favicon"))) }
+        "Podcast" -> JSONObject(json("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=100&term=$s")).getJSONArray("results")
             .each { Pipes.Entry(it.optString("collectionName"), it.optString("feedUrl"), "RSS", it.optString("artistName"), safe(it.optString("artworkUrl600"))) }
-        else -> JSONObject(json("https://sepiasearch.org/api/v1/search/videos?search=$s&count=20")).getJSONArray("data")
-            .each { Pipes.Entry(it.getString("name"), it.getString("url"), "PeerTube", it.optJSONObject("channel")?.optString("displayName").orEmpty(), safe(it.optString("thumbnailUrl")), it.optLong("duration", -1)) }
+        else -> JSONObject(json("https://sepiasearch.org/api/v1/search/videos?search=$s&count=20&start=$from")).getJSONArray("data")
+            .each(20) { Pipes.Entry(it.getString("name"), it.getString("url"), "PeerTube", it.optJSONObject("channel")?.optString("displayName").orEmpty(), safe(it.optString("thumbnailUrl")), it.optLong("duration", -1)) }
     }
 }
 

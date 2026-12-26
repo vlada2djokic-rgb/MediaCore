@@ -8,7 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.util.*;
 import java.util.concurrent.*;
 
-@Database(entities={Catalog.Row.class,Catalog.Info.class,Catalog.Lyric.class,Catalog.Job.class},version=2,exportSchema=false)
+@Database(entities={Catalog.Row.class,Catalog.Info.class,Catalog.Lyric.class,Catalog.Job.class},version=3,exportSchema=false)
 public abstract class Catalog extends RoomDatabase{
  @Entity(tableName="tracks")
  public static class Row{
@@ -26,6 +26,10 @@ public abstract class Catalog extends RoomDatabase{
   public String artist,album,genre,image;
   public int plays;
   public long played,heard;
+  /** Where a long item was left and its length, in milliseconds. */
+  public long at,length;
+  /** Measured loudness in LUFS, or 0 when unknown. */
+  public float level;
   public boolean scanned;
  }
  @Entity(tableName="lyrics")
@@ -43,6 +47,8 @@ public abstract class Catalog extends RoomDatabase{
   public boolean video,mp3;
   public int state;
   public long done,total,created;
+  /** Library playlist that gets the finished file, or empty. */
+  public String list;
  }
  @Dao public interface Library{
   @Query("SELECT * FROM tracks ORDER BY position") List<Row> all();
@@ -72,8 +78,16 @@ public abstract class Catalog extends RoomDatabase{
    db.execSQL("CREATE TABLE IF NOT EXISTS `downloads` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `source` TEXT, `choice` TEXT, `title` TEXT, `author` TEXT, `image` TEXT, `label` TEXT, `error` TEXT, `uri` TEXT, `video` INTEGER NOT NULL, `mp3` INTEGER NOT NULL, `state` INTEGER NOT NULL, `done` INTEGER NOT NULL, `total` INTEGER NOT NULL, `created` INTEGER NOT NULL)");
   }
  };
+ static final Migration V3=new Migration(2,3){
+  @Override public void migrate(@NonNull SupportSQLiteDatabase db){
+   db.execSQL("ALTER TABLE `info` ADD COLUMN `at` INTEGER NOT NULL DEFAULT 0");
+   db.execSQL("ALTER TABLE `info` ADD COLUMN `length` INTEGER NOT NULL DEFAULT 0");
+   db.execSQL("ALTER TABLE `info` ADD COLUMN `level` REAL NOT NULL DEFAULT 0");
+   db.execSQL("ALTER TABLE `downloads` ADD COLUMN `list` TEXT");
+  }
+ };
  public static synchronized Catalog get(Context ctx){
-  if(instance==null)instance=Room.databaseBuilder(ctx.getApplicationContext(),Catalog.class,"media.db").addMigrations(V2).build();
+  if(instance==null)instance=Room.databaseBuilder(ctx.getApplicationContext(),Catalog.class,"media.db").addMigrations(V2,V3).build();
   return instance;
  }
 }

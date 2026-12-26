@@ -26,11 +26,14 @@ data class Download(
     val id: Long, val source: String, val choice: String, val title: String, val author: String, val image: String,
     val label: String, val video: Boolean, val mp3: Boolean, val created: Long,
     val stage: Stage = Stage.QUEUED, val done: Long = 0, val total: Long = -1, val speed: Long = 0,
-    val error: String = "", val uri: String = "",
+    val error: String = "", val uri: String = "", val list: String = "",
 ) {
     val direct get() = choice.isEmpty()
     val active get() = stage == Stage.QUEUED || stage == Stage.WAITING || stage == Stage.RUNNING || stage == Stage.JOINING
 }
+
+/** What to save when the formats of an item are not known yet. */
+class Wish(val key: String, val label: String, val video: Boolean = false, val mp3: Boolean = false)
 
 /** The download queue. Changed on the main thread and stored, so it survives a restart. */
 object Downloads {
@@ -42,7 +45,7 @@ object Downloads {
             // A job that was running when the process ended continues from its finished parts.
             val stage = Stage.entries.getOrElse(it.state) { Stage.FAILED }
             Download(it.id, it.source ?: "", it.choice ?: "", it.title ?: "", it.author ?: "", it.image ?: "", it.label ?: "", it.video, it.mp3, it.created,
-                if (stage == Stage.RUNNING || stage == Stage.JOINING || stage == Stage.WAITING) Stage.QUEUED else stage, it.done, it.total, 0, it.error ?: "", it.uri ?: "")
+                if (stage == Stage.RUNNING || stage == Stage.JOINING || stage == Stage.WAITING) Stage.QUEUED else stage, it.done, it.total, 0, it.error ?: "", it.uri ?: "", it.list ?: "")
         })
     }
 
@@ -65,6 +68,36 @@ object Downloads {
             DownloadService.start(Hub.app)
         }
     }
+
+    /** A finished or waiting download of the same item, whatever its format. */
+    fun saved(source: String, video: Boolean) = jobs.find { it.source == source && it.video == video && it.stage != Stage.FAILED }
+
+    /**
+     * Adds many items at once. Their formats are looked up later, one by one, from the [wish].
+     * @param list library playlist for the finished files, or empty
+     */
+    fun addAll(items: List<Pipes.Entry>, wish: Wish, list: String) {
+        val now = System.currentTimeMillis()
+        val sources = items.mapTo(HashSet()) { it.url }
+        val busy = jobs.filter { it.video == wish.video && it.stage != Stage.DONE && it.stage != Stage.FAILED }.mapTo(HashSet()) { it.source }
+        val fresh = items.filter { it.url !in busy }.map { Download(0, it.url, wish.key, it.title.ifBlank { "Snimak" }.trim(), it.author, it.image, wish.label, wish.video, wish.mp3, now, list = list) }
+        if (fresh.isEmpty()) return
+        Hub.scope.launch {
+            jobs.filter { it.stage == Stage.FAILED && it.video == wish.video && it.source in sources }.forEach { drop(it) }
+            val ids = withContext(Hub.disk) {
+                runCatching { Catalog.get(Hub.app).let { db -> db.runInTransaction(java.util.concurrent.Callable { fresh.map { db.entries().put(it.row()) } }) } }.getOrNull()
+            }
+            if (ids == null) { Hub.say("Upis nije uspeo. Proveri slobodan prostor."); return@launch }
+            jobs.addAll(fresh.mapIndexed { i, d -> d.copy(id = ids[i]) })
+            DownloadService.start(Hub.app)
+        }
+    }
+    fun pauseAll(only: (Download) -> Boolean = { it.active }) = jobs.filter(only).forEach { pause(it.id) }
+    fun resumeAll() {
+        jobs.filter { it.stage == Stage.PAUSED || it.stage == Stage.FAILED }.forEach { j -> change(j.id) { it.copy(stage = Stage.QUEUED, error = "") } }
+        DownloadService.start(Hub.app)
+    }
+    fun cancelAll() = jobs.filter { it.stage != Stage.DONE }.forEach { drop(it) }
 
     /** Also called from worker threads, so it reads a fixed copy. Going through the live list would fail when it changes. */
     fun find(id: Long) = jobs.toList().find { it.id == id }
@@ -94,7 +127,7 @@ object Downloads {
 
     private fun Download.row() = Catalog.Job().also {
         it.id = id; it.source = source; it.choice = choice; it.title = title; it.author = author; it.image = image; it.label = label
-        it.error = error; it.uri = uri; it.video = video; it.mp3 = mp3; it.state = stage.ordinal; it.done = done; it.total = total; it.created = created
+        it.error = error; it.uri = uri; it.video = video; it.mp3 = mp3; it.state = stage.ordinal; it.done = done; it.total = total; it.created = created; it.list = list
     }
 }
 
@@ -134,7 +167,7 @@ class DownloadService : Service() {
         // Two at a time: one can convert or join while the other downloads.
         try { coroutineScope { repeat(2) { launch { serve() } } } } finally { rest() }
         // A job added while the last one was finishing would otherwise wait for the next start.
-        if (Downloads.next()?.stage == Stage.QUEUED) work() else finish()
+        if (Downloads.next()?.stage == Stage.QUEUED) work() else { summary(); finish() }
     }
     private fun rest() { if (power.isHeld) power.release(); if (radio.isHeld) radio.release() }
     private suspend fun serve() {
@@ -169,7 +202,7 @@ class DownloadService : Service() {
         Downloads.change(id) { it.copy(stage = Stage.RUNNING, error = "") }
         show(true)
         val stopped = { Downloads.find(id)?.stage.let { it != Stage.RUNNING && it != Stage.JOINING } }
-        val result = runCatching { withContext(Dispatchers.IO) { Task(this@DownloadService, job, { !isActive || stopped() }, { report(id, it) }).run() } }
+        val result = runCatching { withContext(Dispatchers.IO) { Task(this@DownloadService, job, { !isActive || stopped() }, { report(id, it) }, { pin(id, it) }).run() } }
         val now = Downloads.find(id)
         val error = result.exceptionOrNull()
         if (error is CancellationException) throw error
@@ -182,8 +215,11 @@ class DownloadService : Service() {
                 Hub.update(uri) { it.copy(artist = job.author, image = saved.image, scanned = true) }
                 Downloads.change(id) { it.copy(stage = Stage.DONE, uri = uri, speed = 0, done = saved.size, total = saved.size) }
                 withContext(Dispatchers.IO) { clear(this@DownloadService, id) }
-                Hub.say("Preuzeto: ${job.title}")
-                complete(job)
+                if (job.list.isNotEmpty()) Hub.collect(job.list, uri, id, Downloads.jobs.filter { it.list == job.list && it.uri.isNotEmpty() }.associate { it.uri to it.id })
+                refused = 0
+                // A long queue reports once, at the end.
+                if (quiet > 0 || Downloads.jobs.count { it.active } > 2) quiet++
+                else { Hub.say("Preuzeto: ${job.title}"); complete(1000 + (id % 100000).toInt(), job.title) }
             }
             now.stage == Stage.PAUSED || now.stage == Stage.QUEUED -> Unit
             !online() -> Downloads.change(id) { it.copy(stage = Stage.WAITING, speed = 0) }
@@ -200,10 +236,33 @@ class DownloadService : Service() {
                 tries.remove(id)
                 android.util.Log.w("MediaCore", "Download failed", error)
                 Downloads.change(id) { it.copy(stage = Stage.FAILED, speed = 0, error = explain(error)) }
+                // A source that keeps refusing would refuse the rest as well. Asking again and again only makes it worse.
+                val reason = Pipes.reason(error)
+                if (reason != "unavailable" && error !is Fetch.Unsupported && error !is NoSpace) refused++
+                if (refused >= 3 || reason == "captcha") {
+                    refused = 0
+                    val host = Uri.parse(job.source).host
+                    val rest = Downloads.jobs.count { it.stage == Stage.QUEUED && Uri.parse(it.source).host == host }
+                    if (rest > 0) { Downloads.pauseAll { it.stage == Stage.QUEUED && Uri.parse(it.source).host == host }; Hub.say("Izvor trenutno odbija. Ostatak je pauziran, nastavi kasnije.") }
+                }
             }
         }
     }
     private val tries = HashMap<Long, Int>()
+    /** Failures in a row, and finished items that were not reported yet. */
+    private var refused = 0
+    private var quiet = 0
+    private fun summary() {
+        if (quiet == 0) return
+        val s = text("Preuzeto stavki: ") + quiet
+        quiet = 0
+        Hub.say(s)
+        complete(999, s)
+    }
+    /** Remembers the format found for a [Wish], so an interrupted download continues with the same one. */
+    private fun pin(id: Long, c: Pipes.Choice) {
+        scope.launch { Downloads.change(id) { it.copy(choice = c.key(), label = if (it.mp3 && c.ext != "mp3") it.label else c.label) } }
+    }
     private fun passing(e: Throwable?) = e is IOException && e !is Fetch.Expired && e !is Fetch.Unsupported && e !is NoSpace && Pipes.reason(e).isEmpty() && e.message?.contains("ENOSPC") != true
     private fun discard(uri: Uri) { runCatching { if (uri.scheme == "file") File(uri.path!!).delete() else contentResolver.delete(uri, null, null) } }
 
@@ -257,10 +316,10 @@ class DownloadService : Service() {
         if (job.total > 1 && (job.stage == Stage.RUNNING || job.stage == Stage.JOINING)) b.setProgress(1000, (job.done * 1000 / job.total).toInt(), false) else if (job.stage != Stage.WAITING) b.setProgress(0, 0, true)
         return b.addAction(0, text("Pauziraj"), action("pause", job.id)).addAction(0, text("Otkaži"), action("cancel", job.id)).build()
     }
-    private fun complete(job: Download) {
+    private fun complete(id: Int, title: String) {
         val n = NotificationCompat.Builder(this, channel()).setSmallIcon(R.drawable.ic_download).setContentIntent(open()).setAutoCancel(true)
-            .setContentTitle(text("Preuzeto")).setContentText(job.title).build()
-        getSystemService(NotificationManager::class.java).notify(1000 + (job.id % 100000).toInt(), n)
+            .setContentTitle(text("Preuzeto")).setContentText(title).build()
+        getSystemService(NotificationManager::class.java).notify(id, n)
     }
 
     companion object {
@@ -294,7 +353,7 @@ class Saved(val uri: Uri, val size: Long, val image: String)
 class NoSpace : IOException("No space")
 
 /** One download from address to finished file. Runs on a background thread. */
-private class Task(val context: Context, val job: Download, val stopped: () -> Boolean, val report: (Progress) -> Unit) {
+private class Task(val context: Context, val job: Download, val stopped: () -> Boolean, val report: (Progress) -> Unit, val pin: (Pipes.Choice) -> Unit) {
     private val folder = DownloadService.folder(context)
     private var told = 0L
     private var mark = 0L
@@ -336,6 +395,7 @@ private class Task(val context: Context, val job: Download, val stopped: () -> B
 
     private fun stream(): Triple<File?, File?, String> {
         var last: IOException? = null
+        var wish = job.choice
         // A refused address is replaced by a fresh one, and finished parts are kept. If the source
         // keeps refusing, use the adaptive playlist that it offers for the same item.
         for (attempt in 0 until 5) {
@@ -344,8 +404,9 @@ private class Task(val context: Context, val job: Download, val stopped: () -> B
             val media = Pipes.media(job.source)
             val fetch = Fetch()
             val control = control { _, _ -> }
-            var choice = Pipes.again(media.save, job.choice)
-            if (attempt >= 3 || choice == null) media.play.firstOrNull { it.hls && it.video }?.let { choice = fetch.adaptive(it.url, job.choice, control) ?: choice }
+            var choice = Pipes.again(media.save, wish)
+            if (wish.startsWith("auto:")) choice?.let { wish = it.key(); pin(it) }
+            if (attempt >= 3 || choice == null) media.play.firstOrNull { it.hls && it.video }?.let { choice = fetch.adaptive(it.url, wish.removePrefix("auto:"), control) ?: choice }
             val pick = choice ?: throw Fetch.Unsupported(if (media.save.isEmpty()) "Live stream" else "No stream")
             try {
                 var base = 0L

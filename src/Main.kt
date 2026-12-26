@@ -37,6 +37,8 @@ object Ui {
     var category by mutableStateOf("Sve")
     var options by mutableStateOf<Track?>(null)
     var source by mutableStateOf<Pipes.Entry?>(null)
+    /** The sheet that saves a whole playlist, channel or podcast. */
+    var bulk by mutableStateOf(false)
     var lyricsFor: Track? = null
     var exporting: Pair<Track, Int>? = null
 }
@@ -124,7 +126,11 @@ class Main : ComponentActivity() {
                 Ui.page = 1; Ui.player = false; Ui.official = ""
                 // A shared link goes straight to the format choice. Other text becomes a search.
                 val link = link(shared)
-                if (link != null && Pipes.supported(link)) { Finder.query = link; Ui.source = Pipes.Entry("", link, "Snimak", "", "") } else Finder.query = link ?: shared.take(200)
+                if (link != null && Pipes.supported(link)) {
+                    val kind = Pipes.kind(link)
+                    Finder.query = link
+                    if (kind == "Snimak") Ui.source = Pipes.Entry("", link, kind, "", "") else Finder.open(Pipes.Entry("", link, kind, "", ""))
+                } else Finder.query = link ?: shared.take(200)
             }
         }
     }
@@ -251,7 +257,7 @@ class Main : ComponentActivity() {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         // The keyboard must not stay over the player, a sheet or another tab.
-        LaunchedEffect(Ui.player, Ui.page, Ui.source, Ui.options, Now.id) { keyboard?.hide(); focus.clearFocus(true) }
+        LaunchedEffect(Ui.player, Ui.page, Ui.source, Ui.options, Ui.bulk, Now.id) { keyboard?.hide(); focus.clearFocus(true) }
         val video = Ui.player && Now.track.video
         LaunchedEffect(video, Now.playing, Now.ratio) { autoShrink(video && Now.playing) }
         if (pip) { Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) { Screen() }; return }
@@ -295,6 +301,7 @@ class Main : ComponentActivity() {
         if (Ui.official.isNotEmpty()) { BackHandler { Ui.official = "" }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Official(Ui.official) } }
         Ui.options?.let { TrackSheet(it) { Ui.options = null } }
         Ui.source?.let { SourceSheet(it) { Ui.source = null } }
+        if (Ui.bulk) BulkSheet { Ui.bulk = false }
         if (Ui.settings) SettingsSheet { Ui.settings = false }
         if (Ui.studio) StudioSheet { Ui.studio = false }
     }

@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
     val current = Now.id == t.uri
     Row(modifier.fillMaxWidth().combinedClickable(onLongClick = { Ui.options = t }) { if (current && controller?.currentMediaItem != null) Ui.player = true else start(t, queue) }
         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(t, Modifier.size(52.dp))
+        Box(Modifier.clip(RoundedCornerShape(10.dp))) { Cover(t, Modifier.size(52.dp)); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(52.dp)) }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) violet else MaterialTheme.colorScheme.onSurface, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             // The same item can be saved in several formats, so a download also shows which one it is.
@@ -61,7 +61,14 @@ import kotlinx.coroutines.withContext
                 Tool(Icons.Settings, "Podešavanja") { Ui.settings = true }
             }
         }
-        if (Hub.release.isNotEmpty()) item { Card(Modifier.padding(16.dp, 8.dp).fillMaxWidth()) { Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(text("Dostupno je novo izdanje"), Modifier.weight(1f)); TextButton({ openRelease() }) { Text(text("Preuzmi i instaliraj")) } } } }
+        Hub.release?.let { r ->
+            item {
+                Card(Modifier.padding(16.dp, 8.dp).fillMaxWidth()) {
+                    Text(text("Dostupno je novo izdanje") + " ${r.version}", Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp), fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.padding(horizontal = 4.dp)) { TextButton({ openRelease() }, enabled = !Hub.busy) { Text(text("Preuzmi i instaliraj")) }; TextButton({ web(r.page) }) { Text(text("Šta je novo")) } }
+                }
+            }
+        }
         item {
             val last = Now.track
             val resume = last != Hub.demo && !Now.playing
@@ -95,7 +102,7 @@ import kotlinx.coroutines.withContext
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(recent, key = { it.uri }) { t ->
                         Column(Modifier.width(124.dp).clip(RoundedCornerShape(14.dp)).clickable { start(t, recent) }) {
-                            Cover(t, Modifier.size(124.dp), 320, 14.dp)
+                            Box(Modifier.clip(RoundedCornerShape(14.dp))) { Cover(t, Modifier.size(124.dp), 320, 14.dp); Heard(t.uri, Modifier.align(Alignment.BottomStart).width(124.dp)) }
                             Text(t.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             Text(Hub.info[t.uri]?.artist.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
                         }
@@ -111,7 +118,7 @@ import kotlinx.coroutines.withContext
 // ---- Library ----
 
 @Composable fun Main.Library() {
-    val names = listOf("Sve", "Omiljeno", "Plejliste", "Preuzeto", "Video", "Istorija", "Najslušanije", "Novo", "Zaboravljeno", "Duplikati", "Statistika")
+    val names = listOf("Sve", "Omiljeno", "Plejliste", "Preuzeto", "Video", "Započeto", "Istorija", "Najslušanije", "Novo", "Zaboravljeno", "Duplikati", "Statistika")
     var query by rememberSaveable { mutableStateOf("") }
     var order by rememberSaveable { mutableStateOf("Redosled dodavanja") }
     var menu by remember { mutableStateOf(false) }
@@ -205,6 +212,7 @@ import kotlinx.coroutines.withContext
 
 @Composable fun Main.DownloadList() {
     var link by remember { mutableStateOf(false) }
+    var cancel by remember { mutableStateOf(false) }
     val active = Downloads.jobs.filter { it.stage != Stage.DONE }
     val done = Hub.songs.filter { it.downloaded }.asReversed()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
@@ -215,7 +223,15 @@ import kotlinx.coroutines.withContext
             }
             Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; Hub.prefs.edit().putBoolean("wifi", Hub.wifi).apply(); Downloads.kick() }
         }
-        if (active.isNotEmpty()) item { Header("Aktivna preuzimanja") }
+        if (active.isNotEmpty()) item {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Title(text("Aktivna preuzimanja") + if (active.size > 1) "  ·  ${active.size}" else "", Modifier.weight(1f))
+                if (active.size > 1) {
+                    if (active.any { it.active }) Tool(Icons.Pause, "Pauziraj sve") { Downloads.pauseAll() } else Tool(Icons.Play, "Nastavi sve", tint = violet) { Downloads.resumeAll() }
+                    Tool(Icons.Close, "Otkaži sve", tint = muted) { cancel = true }
+                }
+            }
+        }
         items(active, key = { "job${it.id}" }) { JobRow(it, Modifier.animateItem()) }
         if (done.isNotEmpty()) item { Header("${text("Preuzeto")}  ·  ${done.size}", "Pusti sve") { val same = done.filter { it.video == done.first().video }; start(same.first(), same) } }
         items(done, key = { it.uri }) { TrackRow(it, done.filter { x -> x.video == it.video }, Modifier.animateItem()) }
@@ -223,6 +239,8 @@ import kotlinx.coroutines.withContext
         if (active.isEmpty() && done.isEmpty()) item { Empty(Icons.Download, "Nema preuzimanja", "Pronađi snimak u pretrazi i dodirni strelicu za preuzimanje.", "Pretraži internet") { Ui.page = 1 } }
     }
     if (link) LinkDialog { link = false }
+    if (cancel) AlertDialog({ cancel = false }, { TextButton({ Downloads.cancelAll(); cancel = false }) { Text(text("Otkaži sve"), color = MaterialTheme.colorScheme.error) } },
+        title = { Text(text("Otkaži sve")) }, text = { Text(text("Nedovršena preuzimanja će biti uklonjena. Gotovi fajlovi ostaju.")) }, dismissButton = { TextButton({ cancel = false }) { Text(text("Nazad")) } })
 }
 @Composable private fun JobRow(job: Download, modifier: Modifier) {
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -246,7 +264,10 @@ import kotlinx.coroutines.withContext
     val page = address != null && Pipes.supported(address)
     AlertDialog(close, {
         TextButton({
-            if (page) Ui.source = Pipes.Entry(name.trim(), address!!, "Snimak", "", "")
+            if (page) Pipes.kind(address!!).let { kind ->
+                if (kind == "Snimak") Ui.source = Pipes.Entry(name.trim(), address, kind, "", "")
+                else { Finder.query = address; Finder.open(Pipes.Entry(name.trim(), address, kind, "", "")); Ui.page = 1 }
+            }
             else { askNotifications(); Downloads.add(address!!, name.ifBlank { Uri.parse(address).lastPathSegment?.substringBeforeLast('.') ?: "Snimak" }, Uri.parse(address).host.orEmpty(), "", null, video = video || Regex("\\.(mp4|webm|mkv)$").containsMatchIn(Uri.parse(address).path.orEmpty().lowercase())) }
             close()
         }, enabled = address != null) { Text(text(if (page) "Izaberi format" else "Preuzmi")) }

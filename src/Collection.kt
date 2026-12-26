@@ -232,6 +232,7 @@ fun smart(category: String, songs: List<Track>, info: Map<String, Tags>, hearts:
         "Duplikati" -> songs.groupBy { normalize(it.title.substringBeforeLast('.')).trim() + "|" + artist(it).orEmpty() }.values.filter { it.size > 1 }.flatten()
         "Zaboravljeno" -> music.filter { plays(it) > 0 }.sortedBy { info[it.uri]?.played ?: 0 }
         "Novo" -> songs.drop(1).asReversed().take(50)
+        "Započeto" -> songs.filter { (info[it.uri]?.at ?: 0) > 0 }.sortedByDescending { info[it.uri]?.played ?: 0 }
         "Istorija" -> songs.filter { (info[it.uri]?.played ?: 0) > 0 }.sortedByDescending { info[it.uri]?.played ?: 0 }
         "Najslušanije" -> songs.filter { plays(it) > 0 }.sortedByDescending { plays(it) }
         else -> {

@@ -20,23 +20,28 @@ import org.json.JSONArray
 object Finder {
     private val services = listOf("YouTube", "SoundCloud", "Bandcamp")
     val sources = services + listOf("Radio", "Podcast", "PeerTube")
-    class View(val title: String, val url: String, val items: List<Pipes.Entry>)
+    /** @param key identifies the request, so more results do not move the list */
+    class View(val key: String, val title: String, val url: String, val kind: String = "", val items: List<Pipes.Entry> = emptyList(), val more: Pipes.More? = null, val list: LazyListState = LazyListState())
 
     var query by mutableStateOf("")
     var source by mutableStateOf("YouTube")
     var views by mutableStateOf(listOf<View>())
     var busy by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    /** The next page is loading, or could not be loaded. */
+    var growing by mutableStateOf(false)
+    var stuck by mutableStateOf(false)
     var recent by mutableStateOf(listOf<String>())
     private var job: Job? = null
     private var again: () -> Unit = {}
-    private val cache = android.util.LruCache<String, List<Pipes.Entry>>(20)
+    private val cache = android.util.LruCache<String, View>(20)
     private var restored = false
 
     fun restore() { if (!restored) { restored = true; recent = JSONArray(Hub.prefs.getString("recent", "[]")).strings() } }
     fun forget() { recent = emptyList(); Hub.prefs.edit().remove("recent").apply() }
-    fun clear() { job?.cancel(); busy = false; failed = false; views = emptyList() }
-    fun back() { job?.cancel(); busy = false; failed = false; views = views.dropLast(1) }
+    private fun stop() { job?.cancel(); busy = false; failed = false; growing = false; stuck = false }
+    fun clear() { stop(); views = emptyList() }
+    fun back() { stop(); views = views.dropLast(1) }
     fun retry() = again()
 
     fun search() {
@@ -44,22 +49,52 @@ object Finder {
         if (q.isEmpty() && source != "Radio") { clear(); return }
         if (q.isNotEmpty()) { recent = (listOf(q) + recent.filter { !it.equals(q, true) }).take(10); Hub.prefs.edit().putString("recent", JSONArray(recent).toString()).apply() }
         val from = source
-        load(emptyList(), q, "", "$from:$q") { if (from in services) Pipes.search(from, q).let { r -> if (from == "YouTube") r else r.sortedBy { it.kind != "Snimak" } } else online(from, q) }
+        load(emptyList(), View("$from:$q", q, "")) { if (from in services) Pipes.search(from, q).let { r -> if (from == "YouTube") r else Pipes.Found(r.name, r.items.sortedBy { it.kind != "Snimak" }, r.more) } else online(from, q) }
     }
     /** Opens a channel, playlist or podcast on top of the current results. */
-    fun open(e: Pipes.Entry) = load(views, e.title, e.url, e.url) { if (e.kind == "RSS") feed(fetch(e.url), e.image, e.title) else Pipes.open(e) }
+    fun open(e: Pipes.Entry) = load(views, View(e.url, e.title, e.url, e.kind)) { if (e.kind == "RSS") Pipes.Found("", feed(fetch(e.url), e.image, e.title), null) else Pipes.open(e) }
 
-    private fun load(under: List<View>, title: String, url: String, key: String, find: () -> List<Pipes.Entry>) {
-        job?.cancel()
-        again = { load(under, title, url, key, find) }
-        failed = false
-        cache.get(key)?.let { busy = false; views = under + View(title, url, it); return }
+    private suspend fun ask(find: () -> Pipes.Found): Pipes.Found? =
+        try { withContext(Dispatchers.IO) { find() } } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("MediaCore", "Search failed", e); null } catch (e: LinkageError) { null }
+
+    private fun load(under: List<View>, target: View, find: () -> Pipes.Found) {
+        stop()
+        again = { load(under, target, find) }
+        cache.get(target.key)?.let { views = under + View(it.key, it.title, it.url, it.kind, it.items, it.more); return }
         busy = true
-        views = under + View(title, url, emptyList())
+        views = under + target
         job = Hub.scope.launch {
-            val found = try { withContext(Dispatchers.IO) { find() } } catch (e: CancellationException) { throw e } catch (e: Exception) { android.util.Log.w("MediaCore", "Search failed", e); null } catch (e: LinkageError) { null }
+            val found = ask(find)
             busy = false
-            if (found == null) failed = true else { views = under + View(title, url, found); if (found.isNotEmpty()) cache.put(key, found) }
+            if (found == null) failed = true
+            else show(under, View(target.key, target.title.ifBlank { found.name }, target.url, target.kind, found.items, found.more))
+        }
+    }
+    private fun show(under: List<View>, view: View) { views = under + view; if (view.items.isNotEmpty()) cache.put(view.key, view) }
+
+    /** Adds the next page to the current results. */
+    fun more() {
+        val view = views.lastOrNull() ?: return
+        var next = view.more ?: return
+        if (busy || growing) return
+        growing = true
+        stuck = false
+        job = Hub.scope.launch {
+            val under = views.dropLast(1)
+            val known = view.items.mapTo(HashSet()) { it.url }
+            // A page can hold only items that are already shown. Look a little further before giving up.
+            repeat(3) {
+                val found = ask { next.load() }
+                if (found == null) { growing = false; stuck = true; return@launch }
+                val fresh = found.items.filter { known.add(it.url) }
+                val rest = found.more
+                if (fresh.isNotEmpty() || rest == null || it == 2) {
+                    growing = false
+                    show(under, View(view.key, view.title, view.url, view.kind, view.items + fresh, if (fresh.isEmpty()) null else rest, view.list))
+                    return@launch
+                }
+                next = rest
+            }
         }
     }
 }
@@ -75,16 +110,27 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
     Column(Modifier.fillMaxSize()) {
         Field(Finder.query, { Finder.query = it; if (it.isEmpty()) Finder.clear() }, "Pesma, izvođač ili link", Modifier.padding(16.dp, 8.dp)) { if (address == null) Finder.search() }
         Chips { Finder.sources.forEach { s -> Chip(s, s == Finder.source) { Finder.source = s; if (address == null) Finder.search() } } }
-        if (address != null) LinkCard(address)
+        if (address != null && view?.url != address) LinkCard(address)
         when {
             view == null -> Suggestions(address != null)
             else -> {
-                if (Finder.views.size > 1) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
+                if (view.url.isNotEmpty()) Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { Tool(Icons.Back, "Nazad") { Finder.back() }; Title(view.title, Modifier.weight(1f)); if (view.items.any { it.kind == "Snimak" || it.kind == "Podcast" }) Tool(Icons.Download, "Preuzmi listu", tint = violet) { Ui.bulk = true }; if (view.url.startsWith("https://")) Tool(Icons.Open, "Otvori u pregledaču") { web(view.url) } }
                 when {
                     Finder.busy -> Waiting()
                     Finder.failed -> Empty(Icons.Retry, "Izvor trenutno ne odgovara", "Proveri internet pa pokušaj ponovo.", "Pokušaj ponovo") { Finder.retry() }
                     view.items.isEmpty() -> Empty(Icons.Search, "Nema rezultata", "Probaj drugi pojam ili drugi izvor.")
-                    else -> key(view) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp)) { items(view.items, key = { it.url }) { Result(it, view.items) } } }
+                    else -> key(view.list) {
+                        LazyColumn(Modifier.fillMaxSize(), view.list, PaddingValues(top = 6.dp, bottom = 20.dp)) {
+                            items(view.items, key = { it.url }) { Result(it, view.items) }
+                            // Reaching the end loads the next page.
+                            if (view.more != null) item("more") {
+                                LaunchedEffect(view) { Finder.more() }
+                                Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
+                                    if (Finder.stuck) TextButton({ Finder.more() }) { Text(text("Pokušaj ponovo")) } else CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -103,6 +149,7 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
     }.padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             Remote(e.image, e.title, Modifier.size(if (e.kind == "Snimak") 104.dp else 58.dp, 58.dp))
+            Heard(e.url, Modifier.align(Alignment.BottomStart).width(if (e.kind == "Snimak") 104.dp else 58.dp))
             if (e.seconds > 0) Text(clock(e.seconds * 1000), Modifier.align(Alignment.BottomEnd).padding(4.dp).background(Color(0xcc000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -117,12 +164,19 @@ private fun Pipes.Entry.track() = Track(url, title, kind)
         else Tool(Icons.Bookmark, "Sačuvaj obeleživač", tint = muted) { bookmark(e) }
     }
 }
+/** How far a long item was played. */
+@Composable fun Heard(uri: String, modifier: Modifier) {
+    val i = Hub.info[uri] ?: return
+    if (i.at > 0 && i.length > 0) Box(modifier.height(4.dp).background(Color(0xb3000000))) { Box(Modifier.fillMaxHeight().fillMaxWidth((i.at.toFloat() / i.length).coerceIn(0f, 1f)).background(violet)) }
+}
 @Composable private fun Main.LinkCard(address: String) {
     val known = Pipes.supported(address)
+    val kind = remember(address) { if (known) Pipes.kind(address) else "" }
     val feed = Regex("(rss|feed|\\.xml)", RegexOption.IGNORE_CASE).containsMatchIn(address)
     Row(Modifier.padding(16.dp, 8.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp)).padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(address, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted)
         when {
+            kind == "Lista" || kind == "Kanal" -> Button({ Finder.open(Pipes.Entry("", address, kind, "", "")) }) { Text(text(kind)) }
             known -> Button({ Ui.source = Pipes.Entry("", address, "Snimak", "", "") }) { Text(text("Opcije")) }
             feed -> Button({ Finder.open(Pipes.Entry("Podcast", address, "RSS", "", "")) }) { Text(text("Podcast")) }
             else -> Button({ val t = Track(address, android.net.Uri.parse(address).lastPathSegment ?: address, "Radio"); start(t) }) { Text(text("Pusti")) }

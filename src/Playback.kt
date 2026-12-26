@@ -125,7 +125,8 @@ class Playback : MediaLibraryService() {
         Hub.start(this)
         val http = DefaultHttpDataSource.Factory().setUserAgent(Pipes.USER_AGENT).setConnectTimeoutMs(12000).setReadTimeoutMs(15000)
         val sources = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http), Streams)
-        val player = ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(sources))
+        val leveler = Leveler()
+        val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler)).setMediaSourceFactory(DefaultMediaSourceFactory(sources))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             // Keeps Wi-Fi awake too, so radio and online music continue with the screen off.
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
@@ -159,7 +160,7 @@ class Playback : MediaLibraryService() {
             }
         })
         SleepTimer.player = player
-        transitions = Transitions(this, player)
+        transitions = Transitions(this, player, leveler)
         bindEq(player.audioSessionId)
         val open = android.app.PendingIntent.getActivity(this, 0, android.content.Intent(this, Main::class.java).setAction(Main.PLAYER).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP), android.app.PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, player, Browse()).setSessionActivity(open).build()

@@ -6,11 +6,18 @@ import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 
-/** Measures listening time and overlaps the end of one local song with the start of the next. */
+/** Position worth returning to, or 0. Short items and those heard almost to the end start over. */
+fun resumeAt(at: Long, length: Long) = if (length < 600_000 || at < 30_000 || at > length - maxOf(60_000, length / 33)) 0 else at
+
+/** Measures listening time, remembers where long items were left and overlaps the end of one local song with the start of the next. */
 @OptIn(UnstableApi::class)
-class Transitions(val service: Playback, val player: ExoPlayer) : Runnable, Player.Listener {
+class Transitions(val service: Playback, val player: ExoPlayer, private val leveler: Leveler) : Runnable, Player.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private var overlap: ExoPlayer? = null
+    private var overlapLevel: Leveler? = null
+    /** Last known position and length of the item in [lastId]. */
+    private var spot = 0L
+    private var length = 0L
     private var expected = -1
     private var base = 1f
     private var previous = 0L
@@ -33,7 +40,13 @@ class Transitions(val service: Playback, val player: ExoPlayer) : Runnable, Play
         if (listened || pending >= 15_000 || id != lastId || !player.isPlaying) {
             if (lastId.isNotEmpty() && pending > 0 && Hub.loaded) {
                 val add = pending
-                Hub.update(lastId) { it.copy(heard = it.heard + add, plays = it.plays + if (listened) 1 else 0, played = if (listened) System.currentTimeMillis() else it.played) }
+                if (id == lastId) look()
+                val level = leveler.measured(minOf(60f, length / 2500f)).takeIf { length > 0 && it != 0f }
+                Hub.update(lastId) {
+                    val tags = it.copy(heard = it.heard + add, plays = it.plays + if (listened) 1 else 0, played = if (listened) System.currentTimeMillis() else it.played, level = level ?: it.level)
+                    // A few seconds after a wrong tap must not erase the place.
+                    if (spent < 5000 || length <= 0) tags else tags.copy(at = resumeAt(spot, length), length = length)
+                }
                 Hub.elapsed += add
                 prefs.edit().putLong("elapsed", Hub.elapsed).apply()
                 if (listened) counted = true
@@ -42,10 +55,12 @@ class Transitions(val service: Playback, val player: ExoPlayer) : Runnable, Play
         }
         if (id != lastId) { spent = 0; counted = false; pending = 0 }
         lastId = id
+        look()
         previous = if (player.isPlaying) now else 0
     }
+    private fun look() { spot = player.currentPosition; length = if (player.isCurrentMediaItemLive) 0 else player.duration.coerceAtLeast(0) }
     private fun reset() {
-        if (overlap != null) { overlap?.release(); overlap = null; player.volume = base }
+        if (overlap != null) { overlap?.release(); overlap = null; overlapLevel = null; player.volume = base }
         expected = -1
     }
     private fun local(t: MediaItem?) = t != null && t.localConfiguration?.uri?.scheme in listOf("file", "content", "android.resource") && t.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO
@@ -60,7 +75,9 @@ class Transitions(val service: Playback, val player: ExoPlayer) : Runnable, Play
         } else {
             if (expected != next) {
                 reset(); base = player.volume; expected = next
-                overlap = ExoPlayer.Builder(service).setAudioAttributes(AudioAttributes.DEFAULT, false).build().apply { volume = 0f; setMediaItem(player.getMediaItemAt(next)); prepare() }
+                val level = Leveler().also { it.begin(Hub.info[player.getMediaItemAt(next).mediaId]?.level ?: 0f) }
+                overlapLevel = level
+                overlap = ExoPlayer.Builder(service, LevelRenderers(service, level)).setAudioAttributes(AudioAttributes.DEFAULT, false).build().apply { volume = 0f; setMediaItem(player.getMediaItemAt(next)); prepare() }
             }
             val aux = overlap
             if (left <= period && aux != null && aux.playbackState == Player.STATE_READY) {
@@ -76,8 +93,18 @@ class Transitions(val service: Playback, val player: ExoPlayer) : Runnable, Play
         val other = overlap
         val pos = other?.currentPosition ?: 0L
         val match = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && expected == player.currentMediaItemIndex && other?.currentMediaItem?.mediaId == item?.mediaId
-        reset(); count(); retry = 0; cancelRetry()
+        val heard = if (match) overlapLevel?.gain else null
+        reset()
+        // The same item after a repeat or a changed queue keeps its measurement.
+        val fresh = item?.mediaId != lastId
+        count(); retry = 0; cancelRetry()
+        val tags = Hub.info[item?.mediaId]
+        if (fresh) leveler.begin(tags?.level ?: 0f, heard)
         if (match && pos > 0) player.seekTo(pos)
+        else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && (tags?.at ?: 0) > 0 && player.currentPosition < 1000) {
+            player.seekTo(tags!!.at)
+            Hub.say(text("Nastavljeno od ") + clock(tags.at), "Od početka") { if (player.currentMediaItem?.mediaId == item?.mediaId) player.seekTo(0) }
+        }
     }
     override fun onIsPlayingChanged(value: Boolean) {
         count()

@@ -38,6 +38,7 @@ data class Track(val uri: String, val title: String, val type: String) {
 data class Tags(
     val artist: String = "", val album: String = "", val genre: String = "", val image: String = "",
     val plays: Int = 0, val played: Long = 0, val heard: Long = 0, val scanned: Boolean = false,
+    val at: Long = 0, val length: Long = 0, val level: Float = 0f,
 ) {
     val line get() = listOf(artist, album, genre).filter { it.isNotBlank() }.joinToString(" • ")
 }
@@ -69,10 +70,11 @@ object Hub {
     var english by mutableStateOf(false)
     var dark by mutableStateOf(false)
     var wifi by mutableStateOf(false)
+    var level by mutableStateOf(true)
     /** Progress of a long task such as a folder scan or an MP3 export, or empty. */
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
-    var release by mutableStateOf("")
+    var release by mutableStateOf<Release?>(null)
 
     val demo by lazy { Track("android.resource://${app.packageName}/" + R.raw.aurora, "Aurora", "Muzika") }
     private var started = false
@@ -87,7 +89,10 @@ object Hub {
         dark = prefs.getBoolean("dark", false)
         wifi = prefs.getBoolean("wifi", false)
         elapsed = prefs.getLong("elapsed", 0)
-        release = prefs.getString("release", "")!!
+        level = prefs.getBoolean("level", true)
+        Leveler.on = level
+        // Checked again, because the stored one may be installed by now.
+        release = prefs.getString("found", null)?.let { newer(it, version()) }
         hearts = prefs.getStringSet("hearts", emptySet())!!.toSet()
         activeList = prefs.getString("active", "Moja plejlista")!!
         val order = JSONArray(prefs.getString("listOrder", "[]")).strings()
@@ -95,6 +100,8 @@ object Hub {
         lists = names.associateWith { JSONArray(prefs.getString("list:$it", null) ?: if (it == activeList) prefs.getString("mix", "[]") else "[]").strings() }
         load()
     }
+
+    fun version() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
 
     fun load() {
         failed = false
@@ -201,8 +208,9 @@ object Hub {
     private fun Tags.row(key: String) = Catalog.Info().also {
         it.uri = key; it.artist = artist; it.album = album; it.genre = genre; it.image = image
         it.plays = plays; it.played = played; it.heard = heard; it.scanned = scanned
+        it.at = at; it.length = length; it.level = level
     }
-    private fun Catalog.Info.tags() = Tags(artist ?: "", album ?: "", genre ?: "", image ?: "", plays, played, heard, scanned)
+    private fun Catalog.Info.tags() = Tags(artist ?: "", album ?: "", genre ?: "", image ?: "", plays, played, heard, scanned, at, length, level)
 
     // ---- Favorites and playlists ----
 
@@ -213,6 +221,11 @@ object Hub {
     fun toggleInList(name: String, uri: String) {
         val now = lists[name].orEmpty()
         lists = lists + (name to if (uri in now) now - uri else now + uri)
+        saveLists()
+    }
+    /** Puts a finished download into its playlist, in the order of the original list. */
+    fun collect(name: String, uri: String, id: Long, order: Map<String, Long>) {
+        lists = lists + (name to placed(lists[name].orEmpty(), uri, id, order))
         saveLists()
     }
     fun chooseList(name: String) {
@@ -238,6 +251,12 @@ object Hub {
     }
 }
 
+/** @param order download numbers of the files that belong to the same list */
+fun placed(now: List<String>, uri: String, id: Long, order: Map<String, Long>): List<String> {
+    val rest = now - uri
+    val at = rest.indexOfFirst { (order[it] ?: -1) > id }
+    return if (at < 0) rest + uri else rest.toMutableList().apply { add(at, uri) }
+}
 fun JSONArray.strings() = List(length()) { getString(it) }
 
 /** Moves tags, history, lyrics and old downloads out of the preferences file used up to version 1.0. */

@@ -17,10 +17,46 @@ public class PipesTest{
   var out=Pipes.collect(Arrays.asList(song,playlist,song,bad));
   assertEquals(2,out.size());assertEquals("Snimak",out.get(0).kind);assertEquals("Lista",out.get(1).kind);
  }
- @Test public void pageLimit(){
+ @Test public void nothingIsDropped(){
   var items=new ArrayList<PlaylistInfoItem>();
   for(int i=0;i<50;i++)items.add(new PlaylistInfoItem(0,"https://example.org/"+i,"List "+i));
-  assertEquals(32,Pipes.collect(items).size());
+  assertEquals(50,Pipes.collect(items).size());
+ }
+ @Test public void addressKinds(){
+  assertEquals("Snimak",Pipes.kind("https://www.youtube.com/watch?v=aqz-KE-bpKQ"));
+  assertEquals("Lista",Pipes.kind("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"));
+  assertEquals("Kanal",Pipes.kind("https://www.youtube.com/@BlenderOfficial"));
+  assertEquals("Lista",Pipes.kind("https://soundcloud.com/artist/sets/album"));
+  assertEquals("Snimak",Pipes.kind("https://example.org/x"));
+ }
+ @Test public void wishForAWholeList(){
+  var a=new Pipes.Choice("","https://e.org/a","m4a",false,false,128,null);
+  var o=new Pipes.Choice("","https://e.org/o","opus",false,false,160,null);
+  var m=new Pipes.Choice("","https://e.org/m","mp3",false,false,128,null);
+  var big=new Pipes.Choice("","https://e.org/2","webm",true,false,2160,o);
+  var hd=new Pipes.Choice("","https://e.org/1","mp4",true,false,1080,a);
+  var sd=new Pipes.Choice("","https://e.org/4","mp4",true,false,480,a);
+  var all=List.of(big,hd,sd,o,a);
+  assertSame(a,Pipes.again(all,Pipes.ANY_SOUND));assertSame(m,Pipes.again(List.of(o,a,m),Pipes.ANY_SOUND));
+  assertSame(hd,Pipes.again(all,Pipes.anyPicture(1080)));assertSame(sd,Pipes.again(all,Pipes.anyPicture(720)));
+  assertSame("nothing small enough",big,Pipes.again(List.of(big,o),Pipes.anyPicture(480)));
+  assertNull(Pipes.again(List.of(a),Pipes.anyPicture(480)));
+ }
+ /** Contacts real services: ./gradlew :provider:test -Plive */
+ @Test public void livePages()throws Exception{
+  org.junit.Assume.assumeTrue(Boolean.getBoolean("live"));
+  var list=new Pipes.Entry("","https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI","Lista","","");
+  var channel=new Pipes.Entry("","https://www.youtube.com/@BlenderOfficial","Kanal","","");
+  for(var first:List.of(Pipes.search("YouTube","blender"),Pipes.search("SoundCloud","ambient"),Pipes.search("Bandcamp","ambient"),Pipes.open(list),Pipes.open(channel))){
+   var urls=new HashSet<String>();for(var e:first.items)urls.add(e.url);
+   int before=urls.size();
+   System.out.println("LIVE page '"+first.name+"' "+before+" more="+(first.more!=null));
+   assertTrue(before>0);
+   if(first.more==null)continue;
+   for(var e:first.more.load().items)urls.add(e.url);
+   System.out.println("LIVE   after next page "+urls.size());
+   assertTrue(urls.size()>before);
+  }
  }
  static VideoStream video(int itag,String res,String codec,MediaFormat f)throws Exception{
   var i=org.schabi.newpipe.extractor.services.youtube.ItagItem.getItag(itag);i.setCodec(codec);
@@ -41,12 +77,17 @@ public class PipesTest{
  /** Contacts real services: ./gradlew :provider:test -Plive */
  @Test public void live()throws Exception{
   org.junit.Assume.assumeTrue(Boolean.getBoolean("live"));
-  for(String url:new String[]{"https://www.youtube.com/watch?v=aqz-KE-bpKQ",Pipes.search("SoundCloud","creative commons music").stream().filter(e->e.kind.equals("Snimak")).findFirst().get().url}){
+  for(String url:new String[]{"https://www.youtube.com/watch?v=aqz-KE-bpKQ",Pipes.search("SoundCloud","creative commons music").items.stream().filter(e->e.kind.equals("Snimak")).findFirst().get().url}){
    var m=Pipes.media(url);System.out.println("LIVE "+m.title+" play="+m.play.size());
    for(var c:m.save)System.out.println("LIVE   "+c.label+" "+c.key());
-   var c=Pipes.again(m.save,"a:128:m4a");
+   Pipes.Choice c=null;
    var f=java.io.File.createTempFile("live",".m4a");long t=System.nanoTime();
-   new Fetch().run(c.url,c.hls,f,new Fetch.Control(){public boolean cancelled(){return false;}public void progress(long d,long n){}});
+   // YouTube refuses some addresses. The app asks for a new one in the same way.
+   for(int i=0;;i++){
+    c=Pipes.again((i==0?m:Pipes.media(url)).save,"a:128:m4a");
+    try{new Fetch().run(c.url,c.hls,f,new Fetch.Control(){public boolean cancelled(){return false;}public void progress(long d,long n){}});break;}
+    catch(Fetch.Expired e){System.out.println("LIVE   refused");if(i==4)throw e;Thread.sleep(800L*(i+1));}
+   }
    System.out.printf("LIVE   saved %s %d KB in %.1f s%n",c.label,f.length()/1024,(System.nanoTime()-t)/1e9);
    assertTrue(f.length()>500000);f.delete();
   }
