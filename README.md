@@ -1,13 +1,20 @@
-# MediaCore 1.1.0
+# MediaCore 1.1.1
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 11. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 12. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Instalacija
 
 APK je u odeljku Releases.
 
-- **MediaCore-x.y.z.apk** je potpisan privatnim ključem i instalira se preko ranije potpisane verzije. Podaci ostaju.
+- **MediaCore-x.y.z.apk** je potpisan stalnim ključem. Od verzije 1.1.1 svako sledeće izdanje se instalira preko prethodnog i podaci ostaju. Verzije 0.8–1.0 imaju stari ključ, pa se prelazi jednom, po koracima ispod.
 - **MediaCore-x.y.z-test.apk** nastaje kad ključ nije podešen u repozitorijumu. Ima zaseban paket (rs.mediacore.mobile.test), pa se instalira pored postojeće aplikacije i ne vidi njene podatke. Prenesi ih kroz Podešavanja → Rezervna kopija i Vrati iz kopije. Foldere sa muzikom prvo ponovo dodaj, jer Android dozvolu daje posebno svakoj aplikaciji. Svako test izdanje ima drugi ključ, pa pre sledećeg ukloni prethodno.
+
+### Prelazak sa verzija 0.8–1.0
+
+1. U staroj aplikaciji: Podešavanja → Rezervna kopija. Sačuvaj fajl u Download ili na Drive.
+2. Preko računara prekopiraj preuzete fajlove iz `Android/data/rs.mediacore.mobile/files/Download`. Android briše taj folder zajedno sa starom aplikacijom.
+3. Deinstaliraj staru aplikaciju i instaliraj novu.
+4. Dodaj foldere sa muzikom, pa izaberi Podešavanja → Vrati iz kopije.
 
 ## Rad sa aplikacijom
 
@@ -34,7 +41,7 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 
 ### Izdanje
 
-Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum.
+Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum. Čuvaj ga na još jednom mestu: bez njega nova verzija ne može da se instalira preko postojeće.
 
 U aplikaciji može da se unese HTTPS adresa JSON dokumenta sa poljima `versionCode` i `url` (isti host). Pre instalacije se proveravaju paket, verzija i sertifikat.
 
