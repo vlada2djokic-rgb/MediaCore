@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
@@ -28,13 +30,39 @@ internal class AudioNetwork(context: Context) : ConnectivityManager.NetworkCallb
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     @Volatile var targetUs = SongBuffer.MOBILE_US
         private set
-    private val registered = runCatching { manager.registerDefaultNetworkCallback(this) }.isSuccess
+    var connected = manager.activeNetwork != null
+        private set
+    var onConnection: (() -> Unit)? = null
+    private var active: Network? = null
+    private var validated = false
+    private val registered = runCatching {
+        manager.registerDefaultNetworkCallback(this, Handler(Looper.getMainLooper()))
+    }.isSuccess
 
     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         targetUs = SongBuffer.target(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        val usable = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val checked = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val restored = usable && (!connected || active != network || checked && !validated)
+        active = network
+        connected = usable
+        validated = checked
+        if (restored) onConnection?.invoke()
     }
-    override fun onLost(network: Network) { targetUs = SongBuffer.MOBILE_US }
+
+    override fun onLost(network: Network) {
+        if (active != network) return
+        active = null
+        connected = false
+        validated = false
+        targetUs = SongBuffer.MOBILE_US
+    }
+
+    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+        if (!blocked && network == active && connected) onConnection?.invoke()
+    }
+
     fun close() { if (registered) manager.unregisterNetworkCallback(this) }
 }
 
@@ -149,16 +177,23 @@ internal class SongSources(
     }
 
     // HLS manifests and encryption keys must always come from the live source.
+    private val loadErrors = StreamLoadErrors()
+    private val online = DefaultMediaSourceFactory(upstream).setLoadErrorHandlingPolicy(loadErrors)
     private val segments = cached(upstream)
     private val hls = HlsMediaSource.Factory(HlsDataSourceFactory { type ->
         if (type == C.DATA_TYPE_MEDIA || type == C.DATA_TYPE_MEDIA_INITIALIZATION) segments.createDataSource()
         else upstream.createDataSource()
-    })
+    }).setLoadErrorHandlingPolicy(loadErrors)
     // The standard 1 MiB read interval can exceed a minute of compressed audio.
     private val songs = ProgressiveMediaSource.Factory(cached(progressive)).setContinueLoadingCheckIntervalBytes(16 * 1024)
+        .setLoadErrorHandlingPolicy(loadErrors)
 
     override fun createMediaSource(item: MediaItem): MediaSource {
-        if (!item.isSongStream()) return standard.createMediaSource(item)
+        if (!item.isSongStream()) {
+            val uri = item.localConfiguration?.uri
+            val source = if (uri?.scheme in listOf("https", "http") || Streams.owns(uri)) online else standard
+            return source.createMediaSource(item)
+        }
         return if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) hls.createMediaSource(item)
         else songs.createMediaSource(item)
     }

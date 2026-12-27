@@ -46,6 +46,7 @@ object SleepTimer {
 @OptIn(UnstableApi::class)
 class Playback : MediaLibraryService() {
     private lateinit var networkState: AudioNetwork
+    private lateinit var recovery: NetworkPlayback
     private lateinit var transitions: Transitions
     private lateinit var session: MediaLibrarySession
     val store by lazy { getSharedPreferences("library", 0) }
@@ -134,6 +135,7 @@ class Playback : MediaLibraryService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             // Only a network source needs a Wi-Fi lock.
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
+        recovery = NetworkPlayback(this, player, networkState)
         player.addListener(object : Player.Listener {
             private var refused = ""
             private var tries = 0
@@ -155,12 +157,17 @@ class Playback : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 val item = player.currentMediaItem ?: return
                 val uri = item.localConfiguration?.uri
-                val network = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                if (network && !Streams.owns(uri)) return // Transitions retries it.
+                if (recovery.recover(error, item)) return
                 if (Streams.owns(uri)) {
                     Streams.forget(uri!!)
                     if (refused != item.mediaId) { refused = item.mediaId; tries = 0 }
-                    if (tries++ < 3) { Handler(Looper.getMainLooper()).postDelayed({ if (player.currentMediaItem?.mediaId == item.mediaId && player.playbackState == Player.STATE_IDLE) player.prepare() }, 600L * tries); return }
+                    if (player.playWhenReady && tries++ < 3) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            if (player.playWhenReady && player.currentMediaItem == item &&
+                                player.playbackState == Player.STATE_IDLE && player.playerError === error) player.prepare()
+                        }, 600L * tries)
+                        return
+                    }
                 }
                 // One broken item must not stop the queue.
                 if (player.hasNextMediaItem() && player.playWhenReady) {
@@ -181,6 +188,7 @@ class Playback : MediaLibraryService() {
         SleepTimer.clear()
         SleepTimer.player = null
         transitions.finish()
+        recovery.close()
         networkState.close()
         Waves.active = null
         runCatching { eq?.release() }

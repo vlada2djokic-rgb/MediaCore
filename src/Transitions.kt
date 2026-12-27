@@ -26,8 +26,6 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
     /** Time spent on the current item. It counts as played after 10 seconds, so skipping does not count. */
     private var spent = 0L
     private var counted = false
-    private var retry = 0
-    private var retryTask: Runnable? = null
     private val prefs = service.store
 
     init { player.addListener(this); handler.post(this) }
@@ -112,7 +110,7 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
         reset()
         // The same item after a repeat or a changed queue keeps its measurement.
         val fresh = item?.mediaId != lastId
-        count(); retry = 0; cancelRetry()
+        count()
         val tags = Hub.info[item?.mediaId]
         if (fresh) leveler.begin(tags?.level ?: 0f, heard)
         if (match && pos > 0) player.seekTo(pos)
@@ -124,18 +122,7 @@ class Transitions(val service: Playback, val player: ExoPlayer, private val leve
     override fun onIsPlayingChanged(value: Boolean) {
         count()
         handler.removeCallbacks(this)
-        if (value) { retry = 0; handler.post(this) } else reset()
-    }
-    private fun cancelRetry() { retryTask?.let { handler.removeCallbacks(it) }; retryTask = null }
-    override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) { if (!ready) cancelRetry() }
-    override fun onPlayerError(error: PlaybackException) {
-        if (error.errorCode !in listOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) return
-        val item = player.currentMediaItem ?: return
-        if (item.localConfiguration?.uri?.scheme != "https") return
-        if (retry >= 4) { Hub.say("Veza je prekinuta. Proveri internet pa pritisni reprodukciju."); return }
-        cancelRetry()
-        retryTask = Runnable { if (player.playWhenReady && player.currentMediaItem == item && player.playbackState == Player.STATE_IDLE) player.prepare() }
-        handler.postDelayed(retryTask!!, 2000L shl retry++)
+        if (value) handler.post(this) else reset()
     }
     fun finish() { count(); previous = 0; pending = 0; reset(); handler.removeCallbacksAndMessages(null); player.removeListener(this) }
 }
