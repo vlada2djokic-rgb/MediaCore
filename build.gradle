@@ -8,7 +8,7 @@ android {
  compileSdk 35
  compileOptions { coreLibraryDesugaringEnabled true;  sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
- defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 19; versionName '2.2.1' }
+ defaultConfig { minSdk 28; targetSdk 35; applicationId 'rs.mediacore.mobile'; versionCode 20; versionName '2.2.2' }
  // The private key stays outside the project. Without it the release gets the development key and its own package name,
  // so it installs next to a signed MediaCore instead of conflicting with it.
  def keyFile = System.getenv('MEDIACORE_KEYSTORE')
