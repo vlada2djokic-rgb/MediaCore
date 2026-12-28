@@ -1,6 +1,6 @@
-# MediaCore 2.2.2
+# MediaCore 2.2.3
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 20. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 21. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Bafer za onlajn pesme
 
@@ -56,7 +56,7 @@ APK je u odeljku Releases.
 - **Početna**: nastavak slušanja, prečice (Omiljeno, Tvoj miks, Preuzeto, Započeto), nedavno slušano i preporuke.
 - **Izbor više stavki**: dug pritisak na stavku, pa dodir za ostale. Drugi dug pritisak bira sve između. Radi u pretrazi, biblioteci, preuzimanjima i na početnoj. Izabrano se odjednom preuzima, pušta, deli, dodaje u plejlistu ili briše.
 - **Pretraga**: YouTube, YouTube Music (samo zvanične pesme), SoundCloud, Bandcamp, radio, podcast i PeerTube. Dodir pušta zvuk, strelica odmah preuzima u podešenom formatu, a tri tačke otvaraju dodatne opcije. Možeš da nalepiš link ili da ga podeliš iz druge aplikacije. Link plejliste ili kanala otvara celu listu, a skrolovanje učitava nove rezultate. Zvonce u zaglavlju kanala ili podcasta uključuje praćenje: Android nekoliko puta dnevno proverava ima li nečeg novog, a novo može i samo da se preuzme.
-- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Strelica u zaglavlju preuzima plejlistu do 500 stavki, odnosno učitane snimke kanala ili epizode podkasta. Već preuzete stavke istog formata se preskaču. Za ručni izbor koristi tri tačke. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
+- **Preuzimanja**: MP3, M4A/Opus ili video do najvećeg kvaliteta koji izvor nudi. Strelica u zaglavlju preuzima plejlistu do 500 stavki, odnosno učitane snimke kanala ili epizode podkasta. Za plejliste čiji kraj nije učitan i za više od 30 stavki traži potvrdu. Već preuzete stavke istog formata se preskaču. Za ručni izbor koristi tri tačke. U „Dodaj link“ može da se nalepi više linkova. Preuzimanje radi u pozadini, može da se pauzira i nastavi i posle prekida mreže. Fajlovi su u Music/MediaCore i Movies/MediaCore (na Androidu 9 u folderu aplikacije, koji se briše deinstalacijom).
 - **Biblioteka**: kartice Sve, Plejliste, Video i Preuzeto. Pod „Još“ su istorija, statistika, mogući duplikati i ostale liste. Znak plus dodaje foldere, fajlove i plejliste (M3U, Spotify). Svaka plejlista ima svoju stranicu, a izvoz i brisanje su u njenim opcijama. Pretraga radi i bez kvačica. Uklanjanje iz biblioteke može da se opozove. Brisanje preuzetog fajla traži potvrdu.
 - **Plejer**: boja prati omot. Prevlačenje malog plejera levo ili desno menja pesmu. Tu su red, tekst pesme (automatski sa servisa LRCLIB, ili TXT i LRC fajl), titlovi za video, tajmer, brzina, ekvilajzer, ceo ekran i mali prozor. Snimci duži od 10 minuta nastavljaju tamo gde su stali. Ujednačena jačina meri glasnoću (LUFS) i smanjuje razliku između pesama.
 - **Izgled**: tamna ili svetla tema, ili kao na telefonu. Bira se u Podešavanjima.
@@ -88,6 +88,9 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 | `src/Hub.kt`, `Catalog.java` | stanje i Room baza |
 | `src/Downloads.kt`, `Mux.kt`, `Convert.kt` | red preuzimanja, spajanje i MP3 |
 | `src/Streams.kt`, `Playback.kt` | adrese strimova i servis za reprodukciju |
+| `src/OnlineAudio.kt`, `SongBuffer.kt`, `SongRanges.kt`, `NetworkPlayback.kt` | bafer, keš i nastavak posle prekida mreže |
+| `src/Waveform.kt`, `Spectrum.kt`, `WaveControls.kt` | talas u plejeru |
+| `src/Smart.kt`, `Studio.kt`, `Artists.kt`, `QuickSave.kt` | pametne liste, statistika, izvođači i brzo preuzimanje |
 | `provider/.../Pipes.java`, `Fetch.java` | izvori i preuzimanje u delovima |
 | `src/Pick.kt`, `Follow.kt` | izbor više stavki i praćenje |
 | `src/Words.kt`, `Import.kt` | tekst, titlovi, preskakanje, uređivanje i uvoz lista |
@@ -97,7 +100,7 @@ JDK 17 ili 21, SDK 35. `./gradlew :provider:test testDebugUnitTest assembleDebug
 
 ### Izdanje
 
-Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, gradi i objavljuje APK. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum. Čuvaj ga na još jednom mestu: bez njega nova verzija ne može da se instalira preko postojeće.
+Tag `v1.2.3` pokreće `.github/workflows/release.yml`, koji testira, proverava plejer na emulatoru, gradi i objavljuje APK. Kada provera ne prođe, izdanje se ne objavljuje. Za potpisano izdanje dodaj u Settings → Secrets and variables → Actions: `MEDIACORE_KEYSTORE_BASE64`, `MEDIACORE_STORE_PASSWORD`, `MEDIACORE_KEY_ALIAS` i `MEDIACORE_KEY_PASSWORD`. Privatni ključ nikada ne ide u repozitorijum. Čuvaj ga na još jednom mestu: bez njega nova verzija ne može da se instalira preko postojeće.
 
 Aplikacija jednom dnevno, ili na zahtev, proverava poslednje izdanje na GitHub-u. To može da se isključi u Podešavanjima. Pre instalacije se proveravaju paket, verzija i sertifikat. Test izdanje (`-test`) nema ovu proveru.
 

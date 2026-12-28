@@ -101,15 +101,16 @@ object Rules {
     val songs = Hub.songs.toList()
     val info = Hub.info.toMap()
     val hearts = Hub.hearts
-    val result by produceState<List<Track>?>(null, rule, songs, info, hearts, screenVisible) {
+    // Playback changes the tags every few seconds. The shown list stays until the next one is ready, otherwise it would jump to its start.
+    val found by produceState<Pair<Rule, List<Track>>?>(null, rule, songs, info, hearts, screenVisible) {
         if (!screenVisible) return@produceState
-        value = null
         while (true) {
-            value = withContext(Dispatchers.Default) { rule.select(songs, info, hearts, System.currentTimeMillis()) }
+            value = rule to withContext(Dispatchers.Default) { rule.select(songs, info, hearts, System.currentTimeMillis()) }
             if (rule.days <= 0) break
             delay(60000)
         }
     }
+    val result = found?.takeIf { it.first == rule }?.second
     val tracks = result.orEmpty()
     val old = rules.indexOfFirst { it === original }
     val close: () -> Unit = { editor = null; open = null }

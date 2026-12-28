@@ -30,11 +30,13 @@ internal class AudioNetwork(context: Context) : ConnectivityManager.NetworkCallb
     private val manager = context.getSystemService(ConnectivityManager::class.java)
     @Volatile var targetUs = SongBuffer.MOBILE_US
         private set
-    var connected = manager.activeNetwork != null
+    @Volatile var connected = manager.activeNetwork != null
+        private set
+    /** Android has reached the internet over this network. */
+    @Volatile var validated = false
         private set
     var onConnection: (() -> Unit)? = null
     private var active: Network? = null
-    private var validated = false
     private val registered = runCatching {
         manager.registerDefaultNetworkCallback(this, Handler(Looper.getMainLooper()))
     }.isSuccess
@@ -161,6 +163,7 @@ private class SongCacheSink(private val sink: DataSink) : DataSink {
 @OptIn(UnstableApi::class)
 internal class SongSources(
     private val upstream: DataSource.Factory,
+    online: () -> Boolean,
     private val standard: MediaSource.Factory = DefaultMediaSourceFactory(upstream)
 ) : MediaSource.Factory by standard {
     @Volatile var currentUri: android.net.Uri? = null
@@ -177,7 +180,7 @@ internal class SongSources(
     }
 
     // HLS manifests and encryption keys must always come from the live source.
-    private val loadErrors = StreamLoadErrors()
+    private val loadErrors = StreamLoadErrors(online)
     private val online = DefaultMediaSourceFactory(upstream).setLoadErrorHandlingPolicy(loadErrors)
     private val segments = cached(upstream)
     private val hls = HlsMediaSource.Factory(HlsDataSourceFactory { type ->

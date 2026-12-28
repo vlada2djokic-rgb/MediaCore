@@ -226,6 +226,9 @@ fun entry(t: Track) = Hub.info[t.uri].let { Pipes.Entry(t.title, t.uri, if (t.ty
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Sheet(close: () -> Unit, title: String = "", content: @Composable ColumnScope.() -> Unit) {
+    // Closes when a notification or another app opens something else.
+    val opened = remember { Ui.arrival }
+    LaunchedEffect(Ui.arrival) { if (Ui.arrival != opened) close() }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         // The sheet is a window of its own, with its own bars.
         val light = LocalLight.current

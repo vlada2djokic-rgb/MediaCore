@@ -32,15 +32,24 @@ private fun Throwable.isNetworkFailure() = generateSequence(this) { it.cause }.a
     }
 }
 
+/** How long to insist. With a working connection the fault is in the source, so the queue should move on soon. */
+internal object Retry {
+    fun load(errors: Int, online: Boolean) = errors <= if (online) 4 else 8
+    /** @param played whether this item was already heard, so an interruption is more likely than a dead address */
+    fun again(attempts: Int, played: Boolean) = attempts < if (played) 3 else 1
+    /** Failed items in a row after which the queue stops. */
+    const val ITEMS = 3
+}
+
 /** Keep Media3 buffering through a short outage, with its playback notification and wake lock. */
 @OptIn(UnstableApi::class)
-internal class StreamLoadErrors : DefaultLoadErrorHandlingPolicy() {
+internal class StreamLoadErrors(private val online: () -> Boolean) : DefaultLoadErrorHandlingPolicy() {
     private val attempts = 8
     override fun getMinimumLoadableRetryCount(dataType: Int) = attempts
 
     override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         if (info.exception.isNetworkFailure()) {
-            return if (info.errorCount <= attempts) (info.errorCount * 1000L).coerceAtMost(5000L)
+            return if (Retry.load(info.errorCount, online())) (info.errorCount * 1000L).coerceAtMost(5000L)
             else C.TIME_UNSET
         }
         if (info.errorCount > super.getMinimumLoadableRetryCount(info.mediaLoadData.dataType)) return C.TIME_UNSET
@@ -56,6 +65,12 @@ internal class NetworkPlayback(context: Context, private val player: ExoPlayer, 
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MediaCore:reconnect").apply { setReferenceCounted(false) }
     private var pending: MediaItem? = null
     private var attempts = 0
+    private var told = false
+    /** The last item that was ready to play. */
+    private var played: MediaItem? = null
+    /** The last error was left to the caller, because the source does not answer over a working connection. */
+    var gaveUp = false
+        private set
     private val retry = Runnable {
         if (pending != null && player.currentMediaItem == pending && player.playWhenReady &&
             player.playbackState == Player.STATE_IDLE && player.playerError != null && network.connected) {
@@ -69,7 +84,9 @@ internal class NetworkPlayback(context: Context, private val player: ExoPlayer, 
         network.onConnection = ::connectionRestored
     }
 
+    /** Returns false when the item should be given up. */
     fun recover(error: PlaybackException, item: MediaItem): Boolean {
+        gaveUp = false
         val uri = item.localConfiguration?.uri ?: return false
         if (uri.scheme !in listOf("https", "http") && !Streams.owns(uri)) return false
         if (!networkCode(error.errorCode) && !error.isNetworkFailure()) {
@@ -86,7 +103,15 @@ internal class NetworkPlayback(context: Context, private val player: ExoPlayer, 
             if (!wake.isHeld) wake.acquire(60_000L)
         }
         handler.removeCallbacks(retry)
-        if (network.connected && attempts < 3) handler.postDelayed(retry, 2000L shl attempts)
+        if (network.connected && Retry.again(attempts, played == item)) handler.postDelayed(retry, 2000L shl attempts)
+        else if (network.validated) {
+            cancel()
+            gaveUp = true
+            return false
+        } else if (!told) {
+            told = true
+            Hub.say(label("Nema interneta. Reprodukcija se nastavlja kad se veza vrati.", "No internet. Playback continues when the connection returns."))
+        }
         return true
     }
 
@@ -98,6 +123,7 @@ internal class NetworkPlayback(context: Context, private val player: ExoPlayer, 
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
+        if (player.playbackState == Player.STATE_READY) played = player.currentMediaItem
         if (pending != null && (!player.playWhenReady || player.currentMediaItem != pending ||
             events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
             (player.playbackState == Player.STATE_IDLE && player.playerError == null) ||
@@ -108,6 +134,7 @@ internal class NetworkPlayback(context: Context, private val player: ExoPlayer, 
         handler.removeCallbacks(retry)
         pending = null
         attempts = 0
+        told = false
         if (wake.isHeld) wake.release()
     }
 

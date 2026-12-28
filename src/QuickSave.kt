@@ -1,5 +1,7 @@
 package rs.mediacore.alpha
 
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 
 /** A format is captured when the user taps, before any network or database work. */
@@ -34,6 +36,26 @@ fun quickSave(items: List<Pipes.Entry>, wish: Wish, name: String = "", notify: B
         val message = if (n > 0) text("Dodato u preuzimanja") + ": $n" else label("Već preuzeto ili u redu", "Already saved or queued")
         Hub.say(message, "Prikaži") { Ui.page = 2; Ui.player = false }
     }
+}
+
+/** One tap may save a short list. A longer one is confirmed first, because it can take gigabytes. */
+fun many(view: Finder.View) = view.items.count { it.kind == "Snimak" || it.kind == "Podcast" }.let { n -> n > SHORT || n > 0 && view.kind == "Lista" && view.more != null }
+private const val SHORT = 30
+
+@Composable fun Main.ConfirmDownload(view: Finder.View, close: () -> Unit) {
+    val n = view.items.count { it.kind == "Snimak" || it.kind == "Podcast" }.coerceAtMost(MOST)
+    val open = view.kind == "Lista" && view.more != null && n < MOST
+    val format = if (view.items.all { it.kind == "Podcast" }) label("izvorni fajl", "original file") else wishes[Hub.defaultFormat].label
+    AlertDialog(close, { TextButton({ close(); downloadView(view, true) }) { Text(text("Preuzmi")) } },
+        title = { Text(label("Preuzmi celu listu?", "Download the whole list?")) },
+        text = {
+            Text(view.title + "\n\n" + if (open) label("Najmanje $n, a najviše $MOST stavki", "At least $n and at most $MOST items") + " • $format"
+                else label("Broj stavki: $n", "Items: $n") + " • $format")
+        },
+        dismissButton = {
+            TextButton({ close(); Ui.bulk = Batch(view.title, null) }) { Text(label("Izaberi", "Choose")) }
+            TextButton(close) { Text(text("Otkaži")) }
+        })
 }
 
 private val expanding = mutableSetOf<String>()

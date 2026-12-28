@@ -129,7 +129,7 @@ class Playback : MediaLibraryService() {
         networkState = AudioNetwork(this)
         val buffers = SongLoadControl(networkState)
         val leveler = Leveler()
-        val media = SongSources(sources)
+        val media = SongSources(sources, { networkState.validated })
         val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler, waveform = true))
             .setMediaSourceFactory(media).setLoadControl(buffers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -139,6 +139,8 @@ class Playback : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             private var refused = ""
             private var tries = 0
+            /** Items skipped in a row without a sound. */
+            private var skipped = 0
             override fun onAudioSessionIdChanged(id: Int) = bindEq(id)
             override fun onEvents(player: Player, events: Player.Events) {
                 buffers.updateQueue(player as ExoPlayer)
@@ -151,6 +153,7 @@ class Playback : MediaLibraryService() {
                 if (item?.mediaId != refused) { refused = ""; tries = 0 }
                 if (!Hub.privateMode) store.edit().putString("last", item?.mediaId ?: return).apply()
             }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) skipped = 0 }
             override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.clear()
             }
@@ -158,8 +161,8 @@ class Playback : MediaLibraryService() {
                 val item = player.currentMediaItem ?: return
                 val uri = item.localConfiguration?.uri
                 if (recovery.recover(error, item)) return
-                if (Streams.owns(uri)) {
-                    Streams.forget(uri!!)
+                if (Streams.owns(uri)) Streams.forget(uri!!)
+                if (Streams.owns(uri) && !recovery.gaveUp) {
                     if (refused != item.mediaId) { refused = item.mediaId; tries = 0 }
                     if (player.playWhenReady && tries++ < 3) {
                         Handler(Looper.getMainLooper()).postDelayed({
@@ -169,12 +172,13 @@ class Playback : MediaLibraryService() {
                         return
                     }
                 }
-                // One broken item must not stop the queue.
-                if (player.hasNextMediaItem() && player.playWhenReady) {
+                // One broken item must not stop the queue, but a queue without a single working item must end.
+                val most = if (recovery.gaveUp) minOf(Retry.ITEMS, player.mediaItemCount) else player.mediaItemCount
+                if (player.hasNextMediaItem() && player.playWhenReady && ++skipped < most) {
                     Hub.say(text("Preskočeno: ") + (item.mediaMetadata.title ?: ""))
                     player.seekToNextMediaItem()
                     player.prepare()
-                } else Hub.say(if (Streams.owns(uri)) "Izvor trenutno ne odgovara. Pokušaj ponovo." else "Ne mogu da otvorim snimak. Proveri fajl ili vezu.")
+                } else { skipped = 0; Hub.say(if (Streams.owns(uri)) "Izvor trenutno ne odgovara. Pokušaj ponovo." else "Ne mogu da otvorim snimak. Proveri fajl ili vezu.") }
             }
         })
         SleepTimer.player = player

@@ -45,6 +45,10 @@ object Ui {
     var listFor = ""
     /** Opens one part of the library. */
     fun shelf(category: String, list: String = "") { this.category = category; this.list = list; page = 3; player = false }
+    /** Grows when a notification or another app opens a part of the app. Sheets opened before that close. */
+    var arrival by mutableIntStateOf(0)
+    /** A long list that waits for a confirmation before the download. */
+    var confirm by mutableStateOf<Finder.View?>(null)
     var options by mutableStateOf<Track?>(null)
     var source by mutableStateOf<Pipes.Entry?>(null)
     /** The sheet that saves a whole playlist, channel or podcast. */
@@ -151,7 +155,11 @@ class Main : ComponentActivity() {
 
     private fun open(intent: Intent) {
         // A sheet that was left open would cover what the user asked for.
-        if (intent.action != Intent.ACTION_MAIN) { Ui.settings = false; Ui.spotify = false; Ui.follow = null; Ui.edit = null; Ui.bulk = null }
+        if (intent.action != Intent.ACTION_MAIN) {
+            Ui.arrival++
+            Ui.settings = false; Ui.studio = false; Ui.spotify = false; Ui.follow = null; Ui.edit = null; Ui.bulk = null
+            Ui.options = null; Ui.source = null; Ui.confirm = null; Ui.artist = ""; Ui.official = ""
+        }
         when (intent.action) {
             DownloadService.OPEN -> { Ui.page = 2; Ui.player = false }
             PLAYER -> Ui.player = true
@@ -261,7 +269,8 @@ class Main : ComponentActivity() {
         quickSave(items, wishes[Hub.defaultFormat])
         Pick.clear()
     }
-    fun downloadView(view: Finder.View) {
+    fun downloadView(view: Finder.View, sure: Boolean = false) {
+        if (!sure && many(view)) { Ui.confirm = view; return }
         askNotifications()
         saveView(view, wishes[Hub.defaultFormat])
     }
@@ -379,15 +388,19 @@ class Main : ComponentActivity() {
         }
         if (Ui.drive) { BackHandler { Ui.drive = false }; Theme(false) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Drive() } } }
         if (Ui.official.isNotEmpty()) { BackHandler { Ui.official = "" }; Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Official(Ui.official) } }
-        if (Ui.artist.isNotBlank()) ArtistSheet(Ui.artist) { Ui.artist = "" }
-        Ui.options?.let { TrackSheet(it) { Ui.options = null } }
-        Ui.source?.let { SourceSheet(it) { Ui.source = null } }
-        Ui.bulk?.let { BulkSheet(it) { Ui.bulk = null } }
-        Ui.follow?.let { FollowSheet(it) { Ui.follow = null } }
-        Ui.edit?.let { EditSheet(it) { Ui.edit = null } }
-        if (Ui.spotify) ImportSheet { Ui.spotify = false }
-        if (Ui.settings) SettingsSheet { Ui.settings = false }
-        if (Ui.studio) StudioSheet { Ui.studio = false }
+        // A sheet that the arrival itself opened is a new one, so it stays.
+        key(Ui.arrival) {
+            if (Ui.artist.isNotBlank()) ArtistSheet(Ui.artist) { Ui.artist = "" }
+            Ui.options?.let { TrackSheet(it) { Ui.options = null } }
+            Ui.source?.let { SourceSheet(it) { Ui.source = null } }
+            Ui.bulk?.let { BulkSheet(it) { Ui.bulk = null } }
+            Ui.follow?.let { FollowSheet(it) { Ui.follow = null } }
+            Ui.edit?.let { EditSheet(it) { Ui.edit = null } }
+            if (Ui.spotify) ImportSheet { Ui.spotify = false }
+            if (Ui.settings) SettingsSheet { Ui.settings = false }
+            if (Ui.studio) StudioSheet { Ui.studio = false }
+            Ui.confirm?.let { ConfirmDownload(it) { Ui.confirm = null } }
+        }
     }
 }
 
