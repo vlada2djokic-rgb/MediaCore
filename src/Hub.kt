@@ -113,6 +113,7 @@ object Hub {
         Skips.on = prefs.getBoolean("skip", false)
         Subs.language = prefs.getString("subs", "")!!
         Follows.load()
+        Tv.load()
         // Checked again, because the stored one may be installed by now.
         release = prefs.getString("found", null)?.let { newer(it, version()) }
         hearts = prefs.getStringSet("hearts", emptySet())!!.toSet()

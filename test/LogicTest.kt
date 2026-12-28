@@ -13,6 +13,42 @@ class LogicTest {
         assertEquals(songs, matching(songs, info, " "))
         assertTrue(matching(songs, info, "nema").isEmpty())
     }
+    @Test fun televisionLinkMustPointToTheHomeNetwork() {
+        val key = "abcdefghijklmnopqrstuvwx"
+        val b = tvLink("mediacore://tv?host=192.168.1.20&port=8765&key=$key")!!
+        assertEquals(listOf("192.168.1.20", 8765, key), listOf(b.host, b.port, b.key))
+        for (bad in listOf("host=8.8.8.8&port=1&key=$key", "host=tv.example.com&port=1&key=$key", "host=192.168.1.2&port=0&key=$key", "host=192.168.1.2&port=80&key=kratak", "host=192.168.1.2&port=80", "host=192.168.1.999&port=80&key=$key")) assertNull(bad, tvLink("mediacore://tv?$bad"))
+        assertNull(tvLink("https://tv?host=192.168.1.20&port=8765&key=$key"))
+    }
+    @Test fun televisionAnswerIsAcceptedOnlyWithItsSignature() {
+        val key = "abcdefghijklmnopqrstuvwx"
+        // The same value is computed by the television and by its page for a browser.
+        assertEquals("68eb97c8f1ea58d68a8aae99db525f62fd04de34ffedcc921e4ad3942f94ae4c", tvSign(key, "answer", "s", "5", "čć"))
+        fun answer(real: Boolean): Result<org.json.JSONObject> {
+            val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+            val t = Thread {
+                runCatching {
+                    repeat(2) {
+                        server.accept().use { c ->
+                            val r = c.getInputStream().bufferedReader()
+                            val head = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+                            fun field(n: String) = head.first { it.startsWith("$n: ") }.substringAfter(": ")
+                            val out = if (head[0].startsWith("GET")) """{"session":"s","name":"Dnevna soba","id":"x"}""" else {
+                                val body = CharArray(field("Content-Length").toInt()).also { r.read(it) }.concatToString()
+                                assertEquals(tvSign(key, "s", field("X-Client"), field("X-Count"), body), field("X-Sign"))
+                                """{"title":"Čudo"}"""
+                            }
+                            val sign = if (head[0].startsWith("GET")) "" else "X-Sign: ${tvSign(if (real) key else "drugi", "answer", "s", field("X-Client"), field("X-Count"), out)}\r\n"
+                            c.getOutputStream().write("HTTP/1.1 200 OK\r\n$sign\r\n$out".toByteArray())
+                        }
+                    }
+                }
+            }.apply { start() }
+            return runCatching { TvClient("127.0.0.1", server.localPort, key).send(org.json.JSONObject().put("do", "state")) }.also { server.close(); t.join(2000) }
+        }
+        assertEquals("Čudo", answer(true).getOrThrow().getString("title"))
+        assertTrue(answer(false).exceptionOrNull() is TvClient.Stranger)
+    }
     @Test fun smartLists() {
         assertEquals(listOf(songs[1], songs[0]), smart("Istorija", songs, info, emptySet()))
         assertEquals(listOf(songs[0], songs[1]), smart("Najslušanije", songs, info, emptySet()))

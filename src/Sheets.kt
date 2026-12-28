@@ -42,6 +42,7 @@ import java.io.File
                 mp3 -> listOf(128, 192, 256, 320).forEach { r -> Line(Icons.Note, "$r kbps") { createMp3(t, r); close() } }
                 else -> {
                     if (!Ui.player) Line(Icons.Checks, "Izaberi više") { Pick.begin(t.uri); close() }
+                    if (Tv.address(t) != null) Line(Icons.Tv, label("Pusti na TV-u", "Play on TV")) { toTv(t); close() }
                     Line(Icons.Queue, "Pusti sledeće") { enqueue(listOf(t), true); close() }
                     Line(Icons.Add, "Dodaj u red") { enqueue(listOf(t)); close() }
                     val loved = t.uri in Hub.hearts
@@ -88,6 +89,9 @@ import java.io.File
                 Button({ playOnline(e, false); close() }, Modifier.weight(1f), enabled = e.title.isNotBlank()) { Icon(Icons.Play, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(text("Pusti zvuk"), maxLines = 1) }
                 if (sheetVideo) FilledTonalButton({ playOnline(e, true); close() }, Modifier.weight(1f), enabled = e.title.isNotBlank()) { Icon(Icons.Movie, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(text("Pusti video"), maxLines = 1) }
             }
+            Track(e.url, e.title, "Internet").let { t ->
+                if (Tv.box != null && Tv.address(t) != null) FilledTonalButton({ if (e.title.isNotBlank()) this@SourceSheet.remember(e); toTv(t); close() }, Modifier.padding(20.dp, 8.dp, 20.dp, 0.dp).fillMaxWidth()) { Icon(Icons.Tv, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(label("Pusti na TV-u", "Play on TV"), maxLines = 1) }
+            }
             Title("Preuzmi", Modifier.padding(20.dp, 16.dp, 20.dp, 4.dp))
             when {
                 failed -> Column(Modifier.padding(horizontal = 20.dp)) { Hint("Izvor trenutno ne odgovara"); TextButton({ attempt++ }) { Text(text("Pokušaj ponovo")) } }
@@ -117,6 +121,7 @@ import java.io.File
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             val track = Track(e.url, e.title, "Internet")
             if (!Ui.player && Ui.page == 1 && Finder.views.lastOrNull()?.items.orEmpty().any { it.url == e.url }) Line(Icons.Checks, "Izaberi više") { Pick.begin(e.url); close() }
+            if (Tv.box == null && Tv.address(track) != null) Line(Icons.Tv, label("Pusti na TV-u", "Play on TV")) { Ui.tv = true; close() }
             if (e.title.isNotBlank()) {
                 Line(Icons.Queue, "Dodaj u red") { this@SourceSheet.remember(e); enqueue(listOf(track)); close() }
                 Line(Icons.Library, "Dodaj u plejlistu") { this@SourceSheet.remember(e); lists = true }
@@ -171,6 +176,8 @@ private fun estimate(c: Pipes.Choice, seconds: Long) = if (!c.video && c.quality
         Hint(label("Strelica odmah preuzima izabrani format. Ako nije dostupan, koristi se najbliži podržani kvalitet. Podkasti i direktni fajlovi ostaju u izvornom formatu.",
             "Tap the arrow to download. If unavailable, the closest supported quality is used. Podcasts and direct files keep their original format."), Modifier.padding(20.dp, 6.dp))
         Line(Icons.Download, "Samo Wi-Fi", trailing = { Switch(Hub.wifi, null) }) { Hub.wifi = !Hub.wifi; flag("wifi", Hub.wifi); Downloads.kick() }
+        Group(label("Televizor", "Television"))
+        Line(Icons.Tv, "MediaCore TV", Tv.box?.let { label("Povezano: ", "Connected: ") + it.name } ?: label("Puštaj snimke sa telefona na TV-u", "Play videos from the phone on a TV")) { close(); Ui.tv = true }
         Group("Podaci")
         Line(Icons.History, label("Privatno slušanje", "Private listening"), label("Pauziraj istoriju slušanja, poziciju i statistiku", "Pause listening history, positions and statistics"), trailing = { Switch(Hub.privateMode, null) }) { Hub.privateMode = !Hub.privateMode; flag("private", Hub.privateMode) }
         Line(Icons.Folder, "Rezervna kopija", "Čuva liste i veze do fajlova, ne i muziku") { createBackup(); close() }

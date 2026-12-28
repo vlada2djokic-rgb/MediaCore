@@ -60,6 +60,8 @@ object Ui {
     var coverFor: Track? = null
     var lyricsFor: Track? = null
     var exporting: Pair<Track, Int>? = null
+    /** The sheet of the television. */
+    var tv by mutableStateOf(false)
 }
 
 /** What the player reports. */
@@ -157,10 +159,11 @@ class Main : ComponentActivity() {
         // A sheet that was left open would cover what the user asked for.
         if (intent.action != Intent.ACTION_MAIN) {
             Ui.arrival++
-            Ui.settings = false; Ui.studio = false; Ui.spotify = false; Ui.follow = null; Ui.edit = null; Ui.bulk = null
+            Ui.settings = false; Ui.tv = false; Ui.studio = false; Ui.spotify = false; Ui.follow = null; Ui.edit = null; Ui.bulk = null
             Ui.options = null; Ui.source = null; Ui.confirm = null; Ui.artist = ""; Ui.official = ""
         }
         when (intent.action) {
+            Intent.ACTION_VIEW -> Tv.asked = tvLink(intent.dataString.orEmpty()).also { if (it == null) Hub.say(label("Ovaj link nije ispravan", "This link is not valid")) }
             DownloadService.OPEN -> { Ui.page = 2; Ui.player = false }
             PLAYER -> Ui.player = true
             FollowJob.NEWS -> { Ui.page = 0; Ui.player = false }
@@ -392,6 +395,8 @@ class Main : ComponentActivity() {
         key(Ui.arrival) {
             if (Ui.artist.isNotBlank()) ArtistSheet(Ui.artist) { Ui.artist = "" }
             Ui.options?.let { TrackSheet(it) { Ui.options = null } }
+            if (Ui.tv) TvSheet { Ui.tv = false }
+            Tv.asked?.let { TvQuestion(it) }
             Ui.source?.let { SourceSheet(it) { Ui.source = null } }
             Ui.bulk?.let { BulkSheet(it) { Ui.bulk = null } }
             Ui.follow?.let { FollowSheet(it) { Ui.follow = null } }
