@@ -1,6 +1,6 @@
-# MediaCore 2.2.3
+# MediaCore 2.2.4
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 21. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 22. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Bafer za onlajn pesme
 

@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
@@ -35,8 +36,8 @@ internal class AudioNetwork(context: Context) : ConnectivityManager.NetworkCallb
     /** Android has reached the internet over this network. */
     @Volatile var validated = false
         private set
-    var onConnection: (() -> Unit)? = null
-    private var active: Network? = null
+    @Volatile private var active: Network? = null
+    @Volatile private var doubted = 0L
     private val registered = runCatching {
         manager.registerDefaultNetworkCallback(this, Handler(Looper.getMainLooper()))
     }.isSuccess
@@ -44,13 +45,9 @@ internal class AudioNetwork(context: Context) : ConnectivityManager.NetworkCallb
     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         targetUs = SongBuffer.target(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-        val usable = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        val checked = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        val restored = usable && (!connected || active != network || checked && !validated)
         active = network
-        connected = usable
-        validated = checked
-        if (restored) onConnection?.invoke()
+        connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     override fun onLost(network: Network) {
@@ -61,8 +58,19 @@ internal class AudioNetwork(context: Context) : ConnectivityManager.NetworkCallb
         targetUs = SongBuffer.MOBILE_US
     }
 
-    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
-        if (!blocked && network == active && connected) onConnection?.invoke()
+    /** Android can take minutes to notice that Wi-Fi has lost the internet. Ask it to check now, at most every 15 seconds. */
+    fun doubt() {
+        val network = active ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!validated || doubted != 0L && now - doubted < 15_000L) return
+        doubted = now
+        runCatching { manager.reportNetworkConnectivity(network, false) }
+    }
+
+    /** After a failed check Android waits longer and longer before the next one. */
+    fun works() {
+        val network = active ?: return
+        if (!validated) runCatching { manager.reportNetworkConnectivity(network, true) }
     }
 
     fun close() { if (registered) manager.unregisterNetworkCallback(this) }
@@ -163,7 +171,7 @@ private class SongCacheSink(private val sink: DataSink) : DataSink {
 @OptIn(UnstableApi::class)
 internal class SongSources(
     private val upstream: DataSource.Factory,
-    online: () -> Boolean,
+    loadErrors: StreamLoadErrors,
     private val standard: MediaSource.Factory = DefaultMediaSourceFactory(upstream)
 ) : MediaSource.Factory by standard {
     @Volatile var currentUri: android.net.Uri? = null
@@ -180,7 +188,6 @@ internal class SongSources(
     }
 
     // HLS manifests and encryption keys must always come from the live source.
-    private val loadErrors = StreamLoadErrors(online)
     private val online = DefaultMediaSourceFactory(upstream).setLoadErrorHandlingPolicy(loadErrors)
     private val segments = cached(upstream)
     private val hls = HlsMediaSource.Factory(HlsDataSourceFactory { type ->

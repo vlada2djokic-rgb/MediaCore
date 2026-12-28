@@ -1,16 +1,11 @@
-## MediaCore 2.2.3
+## MediaCore 2.2.4
 
 ### Ispravke
 
-- Red više ne staje bez poruke kad server ne odgovara. Posle nekoliko pokušaja plejer prelazi na sledeću stavku. Ako tri stavke zaredom ne odgovore, staje i javlja grešku.
-- Kad nestane interneta, plejer to javlja i sam nastavlja kad se veza vrati.
-- Otvorena pametna lista više ne skače na početak dok muzika svira.
-- Plejer otvoren iz obaveštenja više nije ispod liste, podešavanja ili drugog otvorenog prozora.
-
-### Preuzimanje dugih lista
-
-Strelica pre preuzimanja plejliste ili više od 30 stavki traži potvrdu. Iz istog prozora možeš da izabereš samo neke stavke.
+- Kad nestane interneta, plejer ostaje u obaveštenjima i sam nastavlja kad se veza vrati. Ranije je posle kratkog čekanja nestajao iz obaveštenja i nije se vraćao.
+- Isto važi i kad je Wi-Fi povezan, a internet na njemu ne radi.
+- Posle 10 minuta bez interneta reprodukcija se pauzira da ne troši bateriju.
 
 ### Nadogradnja
 
-Za Android 9 i noviji instaliraj potpisani MediaCore-2.2.3.apk preko verzije 1.2.0 ili novije, ili pokreni ažuriranje u aplikaciji. Biblioteka i podešavanja ostaju sačuvani.
+Za Android 9 i noviji instaliraj potpisani MediaCore-2.2.4.apk preko verzije 1.2.0 ili novije, ili pokreni ažuriranje u aplikaciji. Biblioteka i podešavanja ostaju sačuvani.

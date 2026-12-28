@@ -129,13 +129,14 @@ class Playback : MediaLibraryService() {
         networkState = AudioNetwork(this)
         val buffers = SongLoadControl(networkState)
         val leveler = Leveler()
-        val media = SongSources(sources, { networkState.validated })
+        val loadErrors = StreamLoadErrors(networkState)
+        val media = SongSources(sources, loadErrors)
         val player = ExoPlayer.Builder(this, LevelRenderers(this, leveler, waveform = true))
             .setMediaSourceFactory(media).setLoadControl(buffers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             // Only a network source needs a Wi-Fi lock.
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build()
-        recovery = NetworkPlayback(this, player, networkState)
+        recovery = NetworkPlayback(player, networkState, loadErrors)
         player.addListener(object : Player.Listener {
             private var refused = ""
             private var tries = 0
