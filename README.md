@@ -1,6 +1,6 @@
-# MediaCore 2.2.4
+# MediaCore 2.3.0
 
-Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 22. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
+Plejer i menadžer preuzimanja za Android 9+. Paket rs.mediacore.mobile, versionCode 23. Kotlin, Jetpack Compose (Material 3), Media3, Room i zaseban Java modul `provider` sa NewPipeExtractor-om.
 
 ## Bafer za onlajn pesme
 
@@ -9,6 +9,10 @@ Na Wi-Fi vezi bez ograničenja plejer pokušava da učita 180 sekundi unapred. N
 Na talasu boja teme označava odsvirani deo, svetlosiva učitani deo ispred trenutne pozicije, a tamnosiva deo koji tek treba učitati. Prikaz prati bafer trenutne pesme u plejeru.
 
 Plejer čuva do 500 MB audio-podataka u kešu aplikacije. Najduže nekorišćeni delovi se prvi uklanjaju. Privatno slušanje isključuje upis audio-podataka u keš. Android može da oslobodi keš kada mu zatreba prostor. Za pouzdano slušanje bez interneta koristi Preuzimanja.
+
+## Novo u verziji 2.3
+
+„Pusti na TV-u“ šalje YouTube snimak na televizor sa aplikacijom [MediaCore TV](https://github.com/vlada2djokic-rgb/MediaCore-TV). Povezuje se jednom, skeniranjem koda iz njenih Podešavanja. Telefon se obraća TV-u direktno na kućnoj mreži. Svaka komanda i svaki odgovor imaju potpis napravljen ključem iz koda, a ključ se ne šalje. Sadržaj komandi nije šifrovan. Kad TV dobije drugu adresu, telefon ga sam pronalazi.
 
 ## Novo u verziji 2.2
 
